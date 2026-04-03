@@ -68,8 +68,6 @@ Resources:
         Origins:
           - Id: S3Origin
             DomainName: !GetAtt WebsiteBucket.RegionalDomainName
-            S3OriginConfig:
-              # 注: OAI ではなく OAC を使う場合は下記
             OriginAccessControlId: !GetAtt CloudFrontOAC.Id
         DefaultCacheBehavior:
           AllowedMethods:
