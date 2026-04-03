@@ -81,6 +81,7 @@ Resources:
           - PathPattern: '/index.html'
             CachePolicyId: 4135ea3d-c35d-46eb-81d7-reHIPE0be1c7  # Managed-CachingDisabled
             TargetOriginId: S3Origin
+            ViewerProtocolPolicy: https-only
         ViewerProtocolPolicy: redirect-to-https
         HttpVersion: http2and3
 
