@@ -76,6 +76,7 @@ Resources:
           CachePolicyId: 658327ea-f89d-4fab-a63d-7e88639e58f6  # Managed-CachingOptimized
           Compress: true
           TargetOriginId: S3Origin
+          ViewerProtocolPolicy: redirect-to-https
         CacheBehaviors:
           - PathPattern: '/index.html'
             CachePolicyId: 4135ea3d-c35d-46eb-81d7-reHIPE0be1c7  # Managed-CachingDisabled
