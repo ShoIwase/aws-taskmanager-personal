@@ -308,6 +308,13 @@ Resources:
             Resource:
               - !Sub 'arn:aws:iam::${AWS::AccountId}:role/TaskManager-*'
 
+  GitHubActionsGroup:
+    Type: AWS::IAM::Group
+    Properties:
+      GroupName: !Sub 'TaskManager-GitHubActions-${EnvironmentName}'
+      ManagedPolicyArns:
+        - !Ref GitHubActionsPolicy
+
   GitHubActionsUserPolicyAttachment:
     Type: AWS::IAM::UserToGroupAddition
     Properties:
