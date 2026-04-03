@@ -37,7 +37,6 @@ Resources:
     Properties:
       OriginAccessControlConfig:
         Name: !Sub 'OAC-${AWS::StackName}'
-        OriginAccessControlType: s3
         SigningBehavior: always
         SigningProtocol: sigv4
 
