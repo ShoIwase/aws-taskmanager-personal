@@ -322,16 +322,6 @@ Resources:
         - !Ref GitHubActionsUser
       GroupName: !Ref GitHubActionsGroup
 
-  # === GitHub OIDC Provider ===
-  GitHubOIDCProvider:
-    Type: AWS::IAM::OIDCProvider
-    Properties:
-      Url: https://token.actions.githubusercontent.com
-      ClientIdList:
-        - sts.amazonaws.com
-      ThumbprintList:
-        - 6938fd4d98bab03faadb97b34396831e3780aea1
-
   # === IAM Role for GitHub Actions (OIDC) ===
   GitHubActionsRole:
     Type: AWS::IAM::Role
@@ -342,7 +332,7 @@ Resources:
         Statement:
           - Effect: Allow
             Principal:
-              Federated: !Ref GitHubOIDCProvider
+              Federated: arn:aws:iam::522814726651:oidc-provider/token.actions.githubusercontent.com
             Action: 'sts:AssumeRoleWithWebIdentity'
             Condition:
               StringEquals:
