@@ -266,29 +266,85 @@ Resources:
                   - 'dynamodb:Query'
                 Resource: !Sub 'arn:aws:dynamodb:${AWS::Region}:${AWS::AccountId}:table/TaskManager-*'
 
-  # === IAM Role for ECS Task ===
-  ECSTaskExecutionRole:
+  # === IAM User for GitHub Actions ===
+  GitHubActionsUser:
+    Type: AWS::IAM::User
+    Properties:
+      UserName: !Sub 'TaskManager-GitHubActions-${EnvironmentName}'
+      ManagedPolicyArns:
+        - arn:aws:iam::aws:policy/CloudWatchFullAccess
+
+  GitHubActionsPolicy:
+    Type: AWS::IAM::ManagedPolicy
+    Properties:
+      ManagedPolicyName: !Sub 'TaskManager-GitHubActionsPolicy-${EnvironmentName}'
+      PolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Effect: Allow
+            Action:
+              - 'cloudformation:*'
+              - 's3:*'
+              - 'lambda:*'
+              - 'apigateway:*'
+              - 'dynamodb:*'
+              - 'cognito-idp:*'
+              - 'cognito-identity:*'
+              - 'iam:PassRole'
+              - 'logs:*'
+              - 'ssm:GetParameter'
+              - 'ssm:PutParameter'
+            Resource: '*'
+          - Effect: Allow
+            Action:
+              - 'iam:GetRole'
+              - 'iam:CreateRole'
+              - 'iam:DeleteRole'
+              - 'iam:AttachRolePolicy'
+              - 'iam:DetachRolePolicy'
+              - 'iam:PutRolePolicy'
+              - 'iam:DeleteRolePolicy'
+              - 'iam:PassRole'
+            Resource:
+              - !Sub 'arn:aws:iam::${AWS::AccountId}:role/TaskManager-*'
+
+  GitHubActionsUserPolicyAttachment:
+    Type: AWS::IAM::UserToGroupAddition
+    Properties:
+      Users:
+        - !Ref GitHubActionsUser
+      GroupName: !Ref GitHubActionsGroup
+
+  # === GitHub OIDC Provider ===
+  GitHubOIDCProvider:
+    Type: AWS::IAM::OIDCProvider
+    Properties:
+      Url: https://token.actions.githubusercontent.com
+      ClientIdList:
+        - sts.amazonaws.com
+      ThumbprintList:
+        - 6938fd4d98bab03faadb97b34396831e3780aea1
+
+  # === IAM Role for GitHub Actions (OIDC) ===
+  GitHubActionsRole:
     Type: AWS::IAM::Role
     Properties:
+      RoleName: !Sub 'TaskManager-GitHubActions-${EnvironmentName}'
       AssumeRolePolicyDocument:
         Version: '2012-10-17'
         Statement:
           - Effect: Allow
             Principal:
-              Service: ecs-tasks.amazonaws.com
-            Action: 'sts:AssumeRole'
+              Federated: !Ref GitHubOIDCProvider
+            Action: 'sts:AssumeRoleWithWebIdentity'
+            Condition:
+              StringEquals:
+                token.actions.githubusercontent.com:aud: sts.amazonaws.com
+              StringLike:
+                token.actions.githubusercontent.com:sub: repo:ShoIwase/aws-taskmanager-personal:*
       ManagedPolicyArns:
-        - arn:aws:iam::aws:policy/service-role/AmazonECSTaskExecutionRolePolicy
-      Policies:
-        - PolicyName: DynamoDBAccess
-          PolicyDocument:
-            Version: '2012-10-17'
-            Statement:
-              - Effect: Allow
-                Action:
-                  - 'dynamodb:Query'
-                  - 'dynamodb:Scan'
-                Resource: !Sub 'arn:aws:dynamodb:${AWS::Region}:${AWS::AccountId}:table/TaskManager-Tasks-*'
+        - !Ref GitHubActionsPolicy
+      MaxSessionDuration: 3600
 
 Outputs:
   WebsiteBucket:
