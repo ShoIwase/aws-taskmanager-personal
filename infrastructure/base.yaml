@@ -192,6 +192,10 @@ Resources:
         - openid
         - profile
       AllowedOAuthFlowsUserPoolClient: true
+      CallbackURLs:
+        - !Sub 'https://${DomainName}/auth/callback'
+      LogoutURLs:
+        - !Sub 'https://${DomainName}/'
 
   # === IAM Role for Lambda ===
   LambdaExecutionRole:
