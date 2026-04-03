@@ -24,7 +24,7 @@ jobs:
           aws cloudformation deploy \
             --template-file infrastructure/base.yaml \
             --stack-name taskmanager-base \
-            --parameter-overrides EnvironmentName=prod \
+            --parameter-overrides EnvironmentName=prod DomainName=app.example.com \
             --capabilities CAPABILITY_NAMED_IAM \
             --no-fail-on-empty-changeset
 
@@ -46,7 +46,11 @@ jobs:
           cd frontend
           npm install
           npm run build
-          aws s3 sync dist/ s3://taskmanager-web-${{ secrets.AWS_ACCOUNT_ID }}/ --delete
+          BUCKET_NAME=$(aws cloudformation describe-stacks \
+            --stack-name taskmanager-base \
+            --query 'Stacks[0].Outputs[?OutputKey==`WebsiteBucket`].OutputValue' \
+            --output text)
+          aws s3 sync dist/ s3://$BUCKET_NAME/ --delete
 
       - name: Invalidate CloudFront Cache
         run: |

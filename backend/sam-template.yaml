@@ -15,6 +15,10 @@ Globals:
         DYNAMODB_ENDPOINT: !Sub 'https://dynamodb.${AWS::Region}.amazonaws.com'
         COGNITO_USER_POOL_ID: !ImportValue TaskManagerCognitoUserPoolId
         COGNITO_CLIENT_ID: !ImportValue TaskManagerCognitoClientId
+        USERS_TABLE: !ImportValue UsersTableName
+        TASKS_TABLE: !ImportValue TasksTableName
+        WORKSPACES_TABLE: !ImportValue WorkspacesTableName
+        CONNECTIONS_TABLE: !ImportValue ConnectionsTableName
 
 Resources:
   # REST API
