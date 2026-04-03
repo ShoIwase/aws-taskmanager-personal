@@ -1,0 +1,59 @@
+name: Deploy TaskManager
+
+on:
+  push:
+    branches: [main]
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+
+    steps:
+      - uses: actions/checkout@v3
+
+      - name: Configure AWS credentials
+        uses: aws-actions/configure-aws-credentials@v2
+        with:
+          aws-access-key-id: ${{ secrets.AWS_ACCESS_KEY_ID }}
+          aws-secret-access-key: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
+          aws-region: ap-northeast-1
+
+      # == CloudFormation ==
+      - name: Deploy CloudFormation Stack
+        run: |
+          aws cloudformation deploy \
+            --template-file infrastructure/base.yaml \
+            --stack-name taskmanager-base \
+            --parameter-overrides EnvironmentName=prod \
+            --capabilities CAPABILITY_NAMED_IAM \
+            --no-fail-on-empty-changeset
+
+      # == SAM / Lambda ==
+      - name: Build and Deploy SAM
+        run: |
+          pip install aws-sam-cli
+          cd backend
+          sam build
+          sam deploy \
+            --stack-name taskmanager-api \
+            --s3-bucket taskmanager-artifacts \
+            --no-confirm-changeset \
+            --capabilities CAPABILITY_NAMED_IAM
+
+      # == Frontend ==
+      - name: Build and Deploy Frontend
+        run: |
+          cd frontend
+          npm install
+          npm run build
+          aws s3 sync dist/ s3://taskmanager-web-${{ secrets.AWS_ACCOUNT_ID }}/ --delete
+
+      - name: Invalidate CloudFront Cache
+        run: |
+          DISTRO_ID=$(aws cloudformation describe-stacks \
+            --stack-name taskmanager-base \
+            --query 'Stacks[0].Outputs[?OutputKey==`CloudFrontDistributionId`].OutputValue' \
+            --output text)
+          aws cloudfront create-invalidation \
+            --distribution-id $DISTRO_ID \
+            --paths "/*"

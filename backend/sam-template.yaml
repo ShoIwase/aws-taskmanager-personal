@@ -1,0 +1,130 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Transform: AWS::Serverless-2016-10-31
+
+Description: 'TaskManager - SAM Serverless Template'
+
+Globals:
+  Function:
+    Runtime: python3.12
+    Timeout: 30
+    MemorySize: 512
+    Architectures:
+      - x86_64
+    Environment:
+      Variables:
+        DYNAMODB_ENDPOINT: !Sub 'https://dynamodb.${AWS::Region}.amazonaws.com'
+        COGNITO_USER_POOL_ID: !ImportValue TaskManagerCognitoUserPoolId
+        COGNITO_CLIENT_ID: !ImportValue TaskManagerCognitoClientId
+
+Resources:
+  # REST API
+  TaskManagerApi:
+    Type: AWS::Serverless::Api
+    Properties:
+      Name: TaskManager-API
+      StageName: prod
+      CorsPolicy:
+        AllowMethods: "'GET,POST,PUT,DELETE,OPTIONS'"
+        AllowHeaders: "'Authorization,Content-Type'"
+        AllowOrigin: "'https://app.example.com'"
+      Auth:
+        DefaultAuthorizer: CognitoAuthorizer
+        Authorizers:
+          CognitoAuthorizer:
+            UserPoolArn: !Sub 'arn:aws:cognito-idp:${AWS::Region}:${AWS::AccountId}:userpool/${CognitoUserPoolId}'
+
+  # Lambda: REST API Handler
+  RestApiFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      FunctionName: TaskManager-REST-API
+      CodeUri: src/handlers/
+      Handler: rest_api.handler
+      Policies:
+        - DynamoDBCrudPolicy:
+            TableName: !ImportValue TasksTableName
+        - CloudWatchLogsFullAccess
+      Events:
+        GetWorkspaces:
+          Type: Api
+          Properties:
+            RestApiId: !Ref TaskManagerApi
+            Path: /workspaces
+            Method: GET
+        CreateTask:
+          Type: Api
+          Properties:
+            RestApiId: !Ref TaskManagerApi
+            Path: /workspaces/{wsId}/tasks
+            Method: POST
+        UpdateTask:
+          Type: Api
+          Properties:
+            RestApiId: !Ref TaskManagerApi
+            Path: /workspaces/{wsId}/tasks/{taskId}
+            Method: PUT
+
+  # Lambda: WebSocket Handler
+  WebSocketFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      FunctionName: TaskManager-WebSocket
+      CodeUri: src/handlers/
+      Handler: websocket.handler
+      Policies:
+        - DynamoDBCrudPolicy:
+            TableName: !ImportValue ConnectionsTableName
+        - CloudWatchLogsFullAccess
+      Events:
+        Connect:
+          Type: Api
+          Properties:
+            RestApiId: !Ref TaskManagerWebSocketApi
+            Path: $connect
+            Method: POST
+        Disconnect:
+          Type: Api
+          Properties:
+            RestApiId: !Ref TaskManagerWebSocketApi
+            Path: $disconnect
+            Method: POST
+        Message:
+          Type: Api
+          Properties:
+            RestApiId: !Ref TaskManagerWebSocketApi
+            Path: $default
+            Method: POST
+
+  # WebSocket API
+  TaskManagerWebSocketApi:
+    Type: AWS::Serverless::Api
+    Properties:
+      Name: TaskManager-WebSocket
+      StageName: prod
+      ProtocolType: WEBSOCKET
+      RouteSelectionExpression: $request.body.action
+
+  # DynamoDB Tables (imported from base.yaml)
+  # - Tasks Table
+  # - Users Table
+  # - Workspaces Table
+  # - etc.
+
+Outputs:
+  RestApiEndpoint:
+    Description: REST API Gateway endpoint
+    Value: !Sub 'https://${TaskManagerApi}.execute-api.${AWS::Region}.amazonaws.com/prod'
+    Export:
+      Name: TaskManagerRestApiEndpoint
+
+  WebSocketEndpoint:
+    Description: WebSocket API Gateway endpoint
+    Value: !Sub 'wss://${TaskManagerWebSocketApi}.execute-api.${AWS::Region}.amazonaws.com/prod'
+    Export:
+      Name: TaskManagerWebSocketEndpoint
+
+  RestApiFunctionArn:
+    Description: REST API Lambda ARN
+    Value: !GetAtt RestApiFunction.Arn
+    Export:
+      Name: TaskManagerRestApiFunctionArn
