@@ -30,7 +30,7 @@ jobs:
           aws cloudformation deploy \
             --template-file infrastructure/lambda-roles.yaml \
             --stack-name TaskManager-LambdaRoles \
-            --capabilities CAPABILITY_IAM \
+            --capabilities CAPABILITY_IAM CAPABILITY_NAMED_IAM \
             --parameter-overrides \
               TasksTableName=TaskManager-Tasks \
               ConnectionsTableName=TaskManager-Connections
@@ -57,7 +57,7 @@ jobs:
           aws cloudformation deploy \
             --template-file infrastructure/base-infrastructure.yaml \
             --stack-name TaskManager-Base \
-            --capabilities CAPABILITY_IAM
+            --capabilities CAPABILITY_IAM CAPABILITY_NAMED_IAM
 
       - name: Get CloudFormation outputs
         id: get-outputs
@@ -88,7 +88,7 @@ jobs:
           sam deploy \
             --template-file sam-template.yaml \
             --stack-name TaskManager-Backend \
-            --capabilities CAPABILITY_IAM \
+            --capabilities CAPABILITY_IAM CAPABILITY_NAMED_IAM \
             --parameter-overrides \
               CognitoUserPoolId=${{ needs.deploy-base-infrastructure.outputs.cognito-user-pool-id }}
 
