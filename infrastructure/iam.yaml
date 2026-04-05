@@ -23,6 +23,7 @@ Resources:
               - 's3:*'
               - 'lambda:*'
               - 'apigateway:*'
+              - 'cloudfront:*'
               - 'dynamodb:*'
               - 'cognito-idp:*'
               - 'cognito-identity:*'
