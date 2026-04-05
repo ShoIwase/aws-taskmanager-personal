@@ -138,8 +138,8 @@ Resources:
       ClientName: TaskManager-Client
       GenerateSecret: false
       ExplicitAuthFlows:
-        - ADMIN_NO_SRP_AUTH
-        - USER_SRP_AUTH
+        - ALLOW_ADMIN_USER_PASSWORD_AUTH
+        - ALLOW_USER_PASSWORD_AUTH
 
 Outputs:
   UsersTableName:
