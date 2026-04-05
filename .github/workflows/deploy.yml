@@ -77,15 +77,15 @@ jobs:
         run: |
           aws cloudformation deploy \
             --template-file infrastructure/base-infrastructure.yaml \
-            --stack-name TaskManager-Base \
+            --stack-name TaskManager-Base2 \
             --capabilities CAPABILITY_IAM CAPABILITY_NAMED_IAM
 
       - name: Get CloudFormation outputs
         id: get-outputs
         run: |
-          COGNITO_USER_POOL_ID=$(aws cloudformation describe-stacks --stack-name TaskManager-Base --query 'Stacks[0].Outputs[?OutputKey==`CognitoUserPoolId`].OutputValue' --output text)
-          CLOUDFRONT_DISTRIBUTION_ID=$(aws cloudformation describe-stacks --stack-name TaskManager-Base --query 'Stacks[0].Outputs[?OutputKey==`CloudFrontDistributionId`].OutputValue' --output text)
-          FRONTEND_BUCKET_NAME=$(aws cloudformation describe-stacks --stack-name TaskManager-Base --query 'Stacks[0].Outputs[?OutputKey==`FrontendBucketName`].OutputValue' --output text)
+          COGNITO_USER_POOL_ID=$(aws cloudformation describe-stacks --stack-name TaskManager-Base2 --query 'Stacks[0].Outputs[?OutputKey==`CognitoUserPoolId`].OutputValue' --output text)
+          CLOUDFRONT_DISTRIBUTION_ID=$(aws cloudformation describe-stacks --stack-name TaskManager-Base2 --query 'Stacks[0].Outputs[?OutputKey==`CloudFrontDistributionId`].OutputValue' --output text)
+          FRONTEND_BUCKET_NAME=$(aws cloudformation describe-stacks --stack-name TaskManager-Base2 --query 'Stacks[0].Outputs[?OutputKey==`FrontendBucketName`].OutputValue' --output text)
           echo "cognito-user-pool-id=$COGNITO_USER_POOL_ID" >> $GITHUB_OUTPUT
           echo "cloudfront-distribution-id=$CLOUDFRONT_DISTRIBUTION_ID" >> $GITHUB_OUTPUT
           echo "frontend-bucket-name=$FRONTEND_BUCKET_NAME" >> $GITHUB_OUTPUT
