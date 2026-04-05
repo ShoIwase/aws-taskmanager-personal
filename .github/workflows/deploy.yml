@@ -138,6 +138,7 @@ jobs:
             --stack-name TaskManager-Backend \
             --capabilities CAPABILITY_IAM CAPABILITY_NAMED_IAM \
             --resolve-s3 \
+            --no-fail-on-empty-changeset \
             --parameter-overrides \
               CognitoUserPoolId=${{ needs.deploy-base-infrastructure.outputs.cognito-user-pool-id }}
 
