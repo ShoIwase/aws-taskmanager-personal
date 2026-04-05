@@ -76,15 +76,3 @@ Outputs:
     Value: !Sub 'https://${TaskManagerApi}.execute-api.${AWS::Region}.amazonaws.com/prod'
     Export:
       Name: TaskManagerRestApiEndpoint
-
-  WebSocketEndpoint:
-    Description: WebSocket API Gateway endpoint
-    Value: !Sub 'wss://${TaskManagerWebSocketApi}.execute-api.${AWS::Region}.amazonaws.com/prod'
-    Export:
-      Name: TaskManagerWebSocketEndpoint
-
-  RestApiFunctionArn:
-    Description: REST API Lambda ARN
-    Value: !GetAtt RestApiFunction.Arn
-    Export:
-      Name: TaskManagerRestApiFunctionArn
