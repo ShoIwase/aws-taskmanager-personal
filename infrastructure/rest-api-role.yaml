@@ -1,0 +1,46 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Description: 'TaskManager - REST API Lambda Execution Role'
+
+Parameters:
+  TasksTableName:
+    Type: String
+    Default: TaskManager-Tasks
+
+Resources:
+  RestApiExecutionRole:
+    Type: AWS::IAM::Role
+    Properties:
+      RoleName: TaskManager-RestApiExecutionRole
+      AssumeRolePolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Effect: Allow
+            Principal:
+              Service: lambda.amazonaws.com
+            Action: sts:AssumeRole
+      ManagedPolicyArns:
+        - arn:aws:iam::aws:policy/service-role/AWSLambdaBasicExecutionRole
+        - arn:aws:iam::aws:policy/CloudWatchLogsFullAccess
+      Policies:
+        - PolicyName: DynamoDBTasksAccess
+          PolicyDocument:
+            Version: '2012-10-17'
+            Statement:
+              - Effect: Allow
+                Action:
+                  - dynamodb:GetItem
+                  - dynamodb:PutItem
+                  - dynamodb:UpdateItem
+                  - dynamodb:DeleteItem
+                  - dynamodb:Query
+                  - dynamodb:Scan
+                Resource:
+                  - !Sub 'arn:aws:dynamodb:${AWS::Region}:${AWS::AccountId}:table/${TasksTableName}'
+                  - !Sub 'arn:aws:dynamodb:${AWS::Region}:${AWS::AccountId}:table/${TasksTableName}/*'
+
+Outputs:
+  RestApiExecutionRoleArn:
+    Description: ARN of the REST API Lambda execution role
+    Value: !GetAtt RestApiExecutionRole.Arn
+    Export:
+      Name: TaskManagerRestApiExecutionRoleArn
