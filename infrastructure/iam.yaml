@@ -45,14 +45,6 @@ Resources:
             Resource:
               - !Sub 'arn:aws:iam::${AWS::AccountId}:role/TaskManager-*'
 
-  # === IAM Group for GitHub Actions ===
-  GitHubActionsGroup:
-    Type: AWS::IAM::Group
-    Properties:
-      GroupName: !Sub 'TaskManager-GitHubActions-${EnvironmentName}'
-      ManagedPolicyArns:
-        - !Ref GitHubActionsPolicy
-
   # === IAM Role for GitHub Actions (OIDC) ===
   GitHubActionsRole:
     Type: AWS::IAM::Role
@@ -72,59 +64,6 @@ Resources:
                 token.actions.githubusercontent.com:sub: repo:ShoIwase/aws-taskmanager-personal:*
       ManagedPolicyArns:
         - !Ref GitHubActionsPolicy
-      MaxSessionDuration: 3600
-
-  # === IAM Role for Lambda ===
-  LambdaExecutionRole:
-    Type: AWS::IAM::Role
-    Properties:
-      RoleName: !Sub 'TaskManager-LambdaExecutionRole-${EnvironmentName}'
-      AssumeRolePolicyDocument:
-        Version: '2012-10-17'
-        Statement:
-          - Effect: Allow
-            Principal:
-              Service: lambda.amazonaws.com
-            Action: 'sts:AssumeRole'
-      ManagedPolicyArns:
-        - arn:aws:iam::aws:policy/service-role/AWSLambdaBasicExecutionRole
-      Policies:
-        - PolicyName: DynamoDBAccess
-          PolicyDocument:
-            Version: '2012-10-17'
-            Statement:
-              - Effect: Allow
-                Action:
-                  - 'dynamodb:GetItem'
-                  - 'dynamodb:PutItem'
-                  - 'dynamodb:UpdateItem'
-                  - 'dynamodb:Query'
-                Resource: !Sub 'arn:aws:dynamodb:${AWS::Region}:${AWS::AccountId}:table/TaskManager-*'
-
-  # === IAM Role for ECS Task ===
-  ECSTaskExecutionRole:
-    Type: AWS::IAM::Role
-    Properties:
-      RoleName: !Sub 'TaskManager-ECSTaskExecutionRole-${EnvironmentName}'
-      AssumeRolePolicyDocument:
-        Version: '2012-10-17'
-        Statement:
-          - Effect: Allow
-            Principal:
-              Service: ecs-tasks.amazonaws.com
-            Action: 'sts:AssumeRole'
-      ManagedPolicyArns:
-        - arn:aws:iam::aws:policy/service-role/AmazonECSTaskExecutionRolePolicy
-      Policies:
-        - PolicyName: DynamoDBAccess
-          PolicyDocument:
-            Version: '2012-10-17'
-            Statement:
-              - Effect: Allow
-                Action:
-                  - 'dynamodb:Query'
-                  - 'dynamodb:Scan'
-                Resource: !Sub 'arn:aws:dynamodb:${AWS::Region}:${AWS::AccountId}:table/TaskManager-Tasks-*'
 
 Outputs:
   GitHubActionsRoleArn:
