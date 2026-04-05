@@ -13,7 +13,7 @@ permissions:
   contents: read
 
 jobs:
-  deploy-lambda-roles:
+  deploy-rest-api-role:
     runs-on: ubuntu-latest
     steps:
       - name: Checkout code
@@ -25,19 +25,39 @@ jobs:
           role-to-assume: arn:aws:iam::522814726651:role/TaskManager-GitHubActions-prod
           aws-region: us-east-1
 
-      - name: Deploy Lambda Roles
+      - name: Deploy REST API Role
         run: |
           aws cloudformation deploy \
-            --template-file infrastructure/lambda-roles.yaml \
-            --stack-name TaskManager-LambdaRoles \
+            --template-file infrastructure/rest-api-role.yaml \
+            --stack-name TaskManager-RestApiRole \
             --capabilities CAPABILITY_IAM CAPABILITY_NAMED_IAM \
             --parameter-overrides \
-              TasksTableName=TaskManager-Tasks \
+              TasksTableName=TaskManager-Tasks
+
+  deploy-websocket-role:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Configure AWS credentials
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: arn:aws:iam::522814726651:role/TaskManager-GitHubActions-prod
+          aws-region: us-east-1
+
+      - name: Deploy WebSocket Role
+        run: |
+          aws cloudformation deploy \
+            --template-file infrastructure/websocket-role.yaml \
+            --stack-name TaskManager-WebSocketRole \
+            --capabilities CAPABILITY_IAM CAPABILITY_NAMED_IAM \
+            --parameter-overrides \
               ConnectionsTableName=TaskManager-Connections
 
   deploy-base-infrastructure:
     runs-on: ubuntu-latest
-    needs: deploy-lambda-roles
+    needs: [deploy-rest-api-role, deploy-websocket-role]
     outputs:
       cognito-user-pool-id: ${{ steps.get-outputs.outputs.cognito-user-pool-id }}
       cloudfront-distribution-id: ${{ steps.get-outputs.outputs.cloudfront-distribution-id }}

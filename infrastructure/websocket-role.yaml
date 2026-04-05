@@ -1,0 +1,46 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Description: 'TaskManager - WebSocket Lambda Execution Role'
+
+Parameters:
+  ConnectionsTableName:
+    Type: String
+    Default: TaskManager-Connections
+
+Resources:
+  WebSocketExecutionRole:
+    Type: AWS::IAM::Role
+    Properties:
+      RoleName: TaskManager-WebSocketExecutionRole
+      AssumeRolePolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Effect: Allow
+            Principal:
+              Service: lambda.amazonaws.com
+            Action: sts:AssumeRole
+      ManagedPolicyArns:
+        - arn:aws:iam::aws:policy/service-role/AWSLambdaBasicExecutionRole
+        - arn:aws:iam::aws:policy/CloudWatchLogsFullAccess
+      Policies:
+        - PolicyName: DynamoDBConnectionsAccess
+          PolicyDocument:
+            Version: '2012-10-17'
+            Statement:
+              - Effect: Allow
+                Action:
+                  - dynamodb:GetItem
+                  - dynamodb:PutItem
+                  - dynamodb:UpdateItem
+                  - dynamodb:DeleteItem
+                  - dynamodb:Query
+                  - dynamodb:Scan
+                Resource:
+                  - !Sub 'arn:aws:dynamodb:${AWS::Region}:${AWS::AccountId}:table/${ConnectionsTableName}'
+                  - !Sub 'arn:aws:dynamodb:${AWS::Region}:${AWS::AccountId}:table/${ConnectionsTableName}/*'
+
+Outputs:
+  WebSocketExecutionRoleArn:
+    Description: ARN of the WebSocket Lambda execution role
+    Value: !GetAtt WebSocketExecutionRole.Arn
+    Export:
+      Name: TaskManagerWebSocketExecutionRoleArn
