@@ -32,7 +32,7 @@ Resources:
     Properties:
       Name: TaskManager-API
       StageName: prod
-      CorsPolicy:
+      Cors:
         AllowMethods: "'GET,POST,PUT,DELETE,OPTIONS'"
         AllowHeaders: "'Authorization,Content-Type'"
         AllowOrigin: "'https://app.example.com'"
@@ -48,7 +48,7 @@ Resources:
     Properties:
       Name: TaskManager-WebSocket-API
       StageName: prod
-      Protocol: WEBSOCKET
+      ProtocolType: WEBSOCKET
 
   # Lambda: REST API Handler
   RestApiFunction:
