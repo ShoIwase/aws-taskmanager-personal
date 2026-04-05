@@ -1,65 +1,114 @@
-name: Deploy TaskManager
+name: Deploy to AWS
+
+# Deploy AWS infrastructure using GitHub Actions OIDC
 
 on:
   push:
-    branches: [main]
+    branches:
+      - main
+  workflow_dispatch:
+
+permissions:
+  id-token: write
+  contents: read
 
 jobs:
-  deploy:
+  deploy-lambda-roles:
     runs-on: ubuntu-latest
-    permissions:
-      id-token: write
-      contents: read
-
     steps:
-      - uses: actions/checkout@v3
+      - name: Checkout code
+        uses: actions/checkout@v4
 
       - name: Configure AWS credentials
         uses: aws-actions/configure-aws-credentials@v4
         with:
-          role-to-assume: arn:aws:iam::${{ secrets.AWS_ACCOUNT_ID }}:role/TaskManager-GitHubActions-prod
-          aws-region: ap-northeast-1
+          role-to-assume: arn:aws:iam::522814726651:role/TaskManager-GitHubActions-prod
+          aws-region: us-east-1
 
-      # == CloudFormation ==
-      - name: Deploy CloudFormation Stack
+      - name: Deploy Lambda Roles
         run: |
           aws cloudformation deploy \
-            --template-file infrastructure/base.yaml \
-            --stack-name taskmanager-base \
-            --parameter-overrides EnvironmentName=prod DomainName=app.example.com \
-            --capabilities CAPABILITY_NAMED_IAM \
-            --no-fail-on-empty-changeset
+            --template-file infrastructure/lambda-roles.yaml \
+            --stack-name TaskManager-LambdaRoles \
+            --capabilities CAPABILITY_IAM \
+            --parameter-overrides \
+              TasksTableName=TaskManager-Tasks \
+              ConnectionsTableName=TaskManager-Connections
 
-      # == SAM / Lambda ==
-      - name: Build and Deploy SAM
+  deploy-base-infrastructure:
+    runs-on: ubuntu-latest
+    needs: deploy-lambda-roles
+    outputs:
+      cognito-user-pool-id: ${{ steps.get-outputs.outputs.cognito-user-pool-id }}
+      cloudfront-distribution-id: ${{ steps.get-outputs.outputs.cloudfront-distribution-id }}
+      frontend-bucket-name: ${{ steps.get-outputs.outputs.frontend-bucket-name }}
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Configure AWS credentials
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: arn:aws:iam::522814726651:role/TaskManager-GitHubActions-prod
+          aws-region: us-east-1
+
+      - name: Deploy Base Infrastructure
         run: |
-          pip install aws-sam-cli
-          cd backend
-          sam build
-          sam deploy \
-            --stack-name taskmanager-api \
-            --s3-bucket taskmanager-artifacts \
-            --no-confirm-changeset \
-            --capabilities CAPABILITY_NAMED_IAM
+          aws cloudformation deploy \
+            --template-file infrastructure/base-infrastructure.yaml \
+            --stack-name TaskManager-Base \
+            --capabilities CAPABILITY_IAM
 
-      # == Frontend ==
+      - name: Get CloudFormation outputs
+        id: get-outputs
+        run: |
+          COGNITO_USER_POOL_ID=$(aws cloudformation describe-stacks --stack-name TaskManager-Base --query 'Stacks[0].Outputs[?OutputKey==`CognitoUserPoolId`].OutputValue' --output text)
+          CLOUDFRONT_DISTRIBUTION_ID=$(aws cloudformation describe-stacks --stack-name TaskManager-Base --query 'Stacks[0].Outputs[?OutputKey==`CloudFrontDistributionId`].OutputValue' --output text)
+          FRONTEND_BUCKET_NAME=$(aws cloudformation describe-stacks --stack-name TaskManager-Base --query 'Stacks[0].Outputs[?OutputKey==`FrontendBucketName`].OutputValue' --output text)
+          echo "cognito-user-pool-id=$COGNITO_USER_POOL_ID" >> $GITHUB_OUTPUT
+          echo "cloudfront-distribution-id=$CLOUDFRONT_DISTRIBUTION_ID" >> $GITHUB_OUTPUT
+          echo "frontend-bucket-name=$FRONTEND_BUCKET_NAME" >> $GITHUB_OUTPUT
+
+  deploy-backend:
+    runs-on: ubuntu-latest
+    needs: deploy-base-infrastructure
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Configure AWS credentials
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: arn:aws:iam::522814726651:role/TaskManager-GitHubActions-prod
+          aws-region: us-east-1
+
+      - name: Deploy Backend with SAM
+        run: |
+          cd backend
+          sam deploy \
+            --template-file sam-template.yaml \
+            --stack-name TaskManager-Backend \
+            --capabilities CAPABILITY_IAM \
+            --parameter-overrides \
+              CognitoUserPoolId=${{ needs.deploy-base-infrastructure.outputs.cognito-user-pool-id }}
+
+  deploy-frontend:
+    runs-on: ubuntu-latest
+    needs: deploy-backend
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Configure AWS credentials
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: arn:aws:iam::522814726651:role/TaskManager-GitHubActions-prod
+          aws-region: us-east-1
+
       - name: Build and Deploy Frontend
         run: |
           cd frontend
           npm install
           npm run build
-          BUCKET_NAME=$(aws cloudformation describe-stacks \
-            --stack-name taskmanager-base \
-            --query 'Stacks[0].Outputs[?OutputKey==`WebsiteBucket`].OutputValue' \
-            --output text)
-          aws s3 sync dist/ s3://$BUCKET_NAME/ --delete
-
-      - name: Invalidate CloudFront Cache
-        run: |
-          DISTRO_ID=$(aws cloudformation describe-stacks \
-            --stack-name taskmanager-base \
-            --query 'Stacks[0].Outputs[?OutputKey==`CloudFrontDistributionId`].OutputValue' \
-            --output text)
-          aws cloudfront create-invalidation \
-            --distribution-id $DISTRO_ID \
-            --paths "/*"
+          aws s3 sync dist/ s3://${{ needs.deploy-base-infrastructure.outputs.frontend-bucket-name }}/ --delete
+          aws cloudfront create-invalidation --distribution-id ${{ needs.deploy-base-infrastructure.outputs.cloudfront-distribution-id }} --paths "/*"

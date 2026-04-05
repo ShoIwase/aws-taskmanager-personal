@@ -3,6 +3,11 @@ Transform: AWS::Serverless-2016-10-31
 
 Description: 'TaskManager - SAM Serverless Template'
 
+Parameters:
+  CognitoUserPoolId:
+    Type: String
+    Description: ID of the Cognito User Pool
+
 Globals:
   Function:
     Runtime: python3.12
@@ -13,7 +18,7 @@ Globals:
     Environment:
       Variables:
         DYNAMODB_ENDPOINT: !Sub 'https://dynamodb.${AWS::Region}.amazonaws.com'
-        COGNITO_USER_POOL_ID: !ImportValue TaskManagerCognitoUserPoolId
+        COGNITO_USER_POOL_ID: !Ref CognitoUserPoolId
         COGNITO_CLIENT_ID: !ImportValue TaskManagerCognitoClientId
         USERS_TABLE: !ImportValue UsersTableName
         TASKS_TABLE: !ImportValue TasksTableName
@@ -37,6 +42,14 @@ Resources:
           CognitoAuthorizer:
             UserPoolArn: !Sub 'arn:aws:cognito-idp:${AWS::Region}:${AWS::AccountId}:userpool/${CognitoUserPoolId}'
 
+  # WebSocket API
+  TaskManagerWebSocketApi:
+    Type: AWS::Serverless::Api
+    Properties:
+      Name: TaskManager-WebSocket-API
+      StageName: prod
+      Protocol: WEBSOCKET
+
   # Lambda: REST API Handler
   RestApiFunction:
     Type: AWS::Serverless::Function
@@ -44,10 +57,7 @@ Resources:
       FunctionName: TaskManager-REST-API
       CodeUri: src/handlers/
       Handler: rest_api.handler
-      Policies:
-        - DynamoDBCrudPolicy:
-            TableName: !ImportValue TasksTableName
-        - CloudWatchLogsFullAccess
+      Role: !ImportValue TaskManagerRestApiExecutionRoleArn
       Events:
         GetWorkspaces:
           Type: Api
@@ -75,10 +85,7 @@ Resources:
       FunctionName: TaskManager-WebSocket
       CodeUri: src/handlers/
       Handler: websocket.handler
-      Policies:
-        - DynamoDBCrudPolicy:
-            TableName: !ImportValue ConnectionsTableName
-        - CloudWatchLogsFullAccess
+      Role: !ImportValue TaskManagerWebSocketExecutionRoleArn
       Events:
         Connect:
           Type: Api
