@@ -42,14 +42,6 @@ Resources:
           CognitoAuthorizer:
             UserPoolArn: !Sub 'arn:aws:cognito-idp:${AWS::Region}:${AWS::AccountId}:userpool/${CognitoUserPoolId}'
 
-  # WebSocket API - 一時的に無効化
-  # TaskManagerWebSocketApi:
-  #   Type: AWS::ApiGatewayV2::Api
-  #   Properties:
-  #     Name: TaskManager-WebSocket-API
-  #     ProtocolType: WEBSOCKET
-  #     RouteSelectionExpression: $request.body.action
-
   # Lambda: REST API Handler
   RestApiFunction:
     Type: AWS::Serverless::Function
@@ -77,49 +69,6 @@ Resources:
             RestApiId: !Ref TaskManagerApi
             Path: /workspaces/{wsId}/tasks/{taskId}
             Method: PUT
-
-  # Lambda: WebSocket Handler - 一時的に無効化
-  # WebSocketFunction:
-  #   Type: AWS::Serverless::Function
-  #   Properties:
-  #     FunctionName: TaskManager-WebSocket
-  #     CodeUri: src/handlers/
-  #     Handler: websocket.handler
-  #     Role: !ImportValue TaskManagerWebSocketExecutionRoleArn
-  #     Events:
-  #       Connect:
-  #         Type: Api
-  #         Properties:
-  #           RestApiId: !Ref TaskManagerWebSocketApi
-  #           Path: $connect
-  #           Method: POST
-  #       Disconnect:
-  #         Type: Api
-  #         Properties:
-  #           RestApiId: !Ref TaskManagerWebSocketApi
-  #           Path: $disconnect
-            Method: POST
-        Message:
-          Type: Api
-          Properties:
-            RestApiId: !Ref TaskManagerWebSocketApi
-            Path: $default
-            Method: POST
-
-  # WebSocket API
-  TaskManagerWebSocketApi:
-    Type: AWS::Serverless::Api
-    Properties:
-      Name: TaskManager-WebSocket
-      StageName: prod
-      ProtocolType: WEBSOCKET
-      RouteSelectionExpression: $request.body.action
-
-  # DynamoDB Tables (imported from base.yaml)
-  # - Tasks Table
-  # - Users Table
-  # - Workspaces Table
-  # - etc.
 
 Outputs:
   RestApiEndpoint:
