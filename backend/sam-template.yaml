@@ -44,11 +44,11 @@ Resources:
 
   # WebSocket API
   TaskManagerWebSocketApi:
-    Type: AWS::Serverless::Api
+    Type: AWS::ApiGatewayV2::Api
     Properties:
       Name: TaskManager-WebSocket-API
-      StageName: prod
       ProtocolType: WEBSOCKET
+      RouteSelectionExpression: $request.body.action
 
   # Lambda: REST API Handler
   RestApiFunction:
