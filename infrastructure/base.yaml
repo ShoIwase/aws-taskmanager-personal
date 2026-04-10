@@ -77,7 +77,16 @@ Resources:
           Compress: true
           TargetOriginId: S3Origin
           ViewerProtocolPolicy: redirect-to-https
-        ViewerProtocolPolicy: redirect-to-https
+        # SPA routing: 404/403 from S3 → return index.html with 200
+        CustomErrorResponses:
+          - ErrorCode: 404
+            ResponseCode: 200
+            ResponsePagePath: /index.html
+            ErrorCachingMinTTL: 0
+          - ErrorCode: 403
+            ResponseCode: 200
+            ResponsePagePath: /index.html
+            ErrorCachingMinTTL: 0
         HttpVersion: http2and3
 
   # === DynamoDB Tables ===
@@ -120,6 +129,8 @@ Resources:
           AttributeType: S
         - AttributeName: dueDate
           AttributeType: N
+        - AttributeName: parentId
+          AttributeType: S
       KeySchema:
         - AttributeName: workspaceId
           KeyType: HASH
@@ -142,8 +153,191 @@ Resources:
               KeyType: RANGE
           Projection:
             ProjectionType: ALL
+        # Sparse GSI: only tasks with a parentId appear here (subtask lookup)
+        - IndexName: ParentIdIdx
+          KeySchema:
+            - AttributeName: parentId
+              KeyType: HASH
+            - AttributeName: taskId
+              KeyType: RANGE
+          Projection:
+            ProjectionType: ALL
       StreamSpecification:
         StreamViewType: NEW_AND_OLD_IMAGES
+      PointInTimeRecoverySpecification:
+        PointInTimeRecoveryEnabled: true
+
+  # ── Workspace Members ─────────────────────────────────────────────────────
+  WorkspaceMembersTable:
+    Type: AWS::DynamoDB::Table
+    Properties:
+      TableName: !Sub 'TaskManager-WorkspaceMembers-${EnvironmentName}'
+      BillingMode: PAY_PER_REQUEST
+      AttributeDefinitions:
+        - AttributeName: workspaceId
+          AttributeType: S
+        - AttributeName: userId
+          AttributeType: S
+      KeySchema:
+        - AttributeName: workspaceId
+          KeyType: HASH
+        - AttributeName: userId
+          KeyType: RANGE
+      GlobalSecondaryIndexes:
+        # Query all workspaces a user belongs to
+        - IndexName: UserMembershipIndex
+          KeySchema:
+            - AttributeName: userId
+              KeyType: HASH
+            - AttributeName: workspaceId
+              KeyType: RANGE
+          Projection:
+            ProjectionType: ALL
+      PointInTimeRecoverySpecification:
+        PointInTimeRecoveryEnabled: true
+
+  # ── Categories ────────────────────────────────────────────────────────────
+  CategoriesTable:
+    Type: AWS::DynamoDB::Table
+    Properties:
+      TableName: !Sub 'TaskManager-Categories-${EnvironmentName}'
+      BillingMode: PAY_PER_REQUEST
+      AttributeDefinitions:
+        - AttributeName: workspaceId
+          AttributeType: S
+        - AttributeName: categoryId
+          AttributeType: S
+      KeySchema:
+        - AttributeName: workspaceId
+          KeyType: HASH
+        - AttributeName: categoryId
+          KeyType: RANGE
+      PointInTimeRecoverySpecification:
+        PointInTimeRecoveryEnabled: true
+
+  # ── Tags ──────────────────────────────────────────────────────────────────
+  TagsTable:
+    Type: AWS::DynamoDB::Table
+    Properties:
+      TableName: !Sub 'TaskManager-Tags-${EnvironmentName}'
+      BillingMode: PAY_PER_REQUEST
+      AttributeDefinitions:
+        - AttributeName: workspaceId
+          AttributeType: S
+        - AttributeName: tagId
+          AttributeType: S
+      KeySchema:
+        - AttributeName: workspaceId
+          KeyType: HASH
+        - AttributeName: tagId
+          KeyType: RANGE
+      PointInTimeRecoverySpecification:
+        PointInTimeRecoveryEnabled: true
+
+  # ── Task Assignees (M:M) ──────────────────────────────────────────────────
+  TaskAssigneesTable:
+    Type: AWS::DynamoDB::Table
+    Properties:
+      TableName: !Sub 'TaskManager-TaskAssignees-${EnvironmentName}'
+      BillingMode: PAY_PER_REQUEST
+      AttributeDefinitions:
+        - AttributeName: taskId
+          AttributeType: S
+        - AttributeName: userId
+          AttributeType: S
+        - AttributeName: workspaceId
+          AttributeType: S
+      KeySchema:
+        - AttributeName: taskId
+          KeyType: HASH
+        - AttributeName: userId
+          KeyType: RANGE
+      GlobalSecondaryIndexes:
+        # Find all tasks assigned to a user within a workspace (for dashboard/filter)
+        - IndexName: UserWorkspaceIdx
+          KeySchema:
+            - AttributeName: userId
+              KeyType: HASH
+            - AttributeName: workspaceId
+              KeyType: RANGE
+          Projection:
+            ProjectionType: ALL
+      PointInTimeRecoverySpecification:
+        PointInTimeRecoveryEnabled: true
+
+  # ── Task Tags (M:M) ───────────────────────────────────────────────────────
+  TaskTagsTable:
+    Type: AWS::DynamoDB::Table
+    Properties:
+      TableName: !Sub 'TaskManager-TaskTags-${EnvironmentName}'
+      BillingMode: PAY_PER_REQUEST
+      AttributeDefinitions:
+        - AttributeName: taskId
+          AttributeType: S
+        - AttributeName: tagId
+          AttributeType: S
+      KeySchema:
+        - AttributeName: taskId
+          KeyType: HASH
+        - AttributeName: tagId
+          KeyType: RANGE
+      PointInTimeRecoverySpecification:
+        PointInTimeRecoveryEnabled: true
+
+  # ── Comments ──────────────────────────────────────────────────────────────
+  CommentsTable:
+    Type: AWS::DynamoDB::Table
+    Properties:
+      TableName: !Sub 'TaskManager-Comments-${EnvironmentName}'
+      BillingMode: PAY_PER_REQUEST
+      AttributeDefinitions:
+        - AttributeName: taskId
+          AttributeType: S
+        - AttributeName: commentId
+          AttributeType: S
+      KeySchema:
+        - AttributeName: taskId
+          KeyType: HASH
+        - AttributeName: commentId
+          KeyType: RANGE
+      PointInTimeRecoverySpecification:
+        PointInTimeRecoveryEnabled: true
+
+  # ── Notifications ─────────────────────────────────────────────────────────
+  NotificationsTable:
+    Type: AWS::DynamoDB::Table
+    Properties:
+      TableName: !Sub 'TaskManager-Notifications-${EnvironmentName}'
+      BillingMode: PAY_PER_REQUEST
+      AttributeDefinitions:
+        - AttributeName: userId
+          AttributeType: S
+        - AttributeName: notificationId
+          AttributeType: S
+      KeySchema:
+        - AttributeName: userId
+          KeyType: HASH
+        - AttributeName: notificationId
+          KeyType: RANGE
+      # TTL: auto-delete old notifications after 90 days
+      TimeToLiveSpecification:
+        AttributeName: ttl
+        Enabled: true
+      PointInTimeRecoverySpecification:
+        PointInTimeRecoveryEnabled: true
+
+  # ── Discord Settings (one item per user) ──────────────────────────────────
+  DiscordSettingsTable:
+    Type: AWS::DynamoDB::Table
+    Properties:
+      TableName: !Sub 'TaskManager-DiscordSettings-${EnvironmentName}'
+      BillingMode: PAY_PER_REQUEST
+      AttributeDefinitions:
+        - AttributeName: userId
+          AttributeType: S
+      KeySchema:
+        - AttributeName: userId
+          KeyType: HASH
       PointInTimeRecoverySpecification:
         PointInTimeRecoveryEnabled: true
   WorkspacesTable:
@@ -249,6 +443,7 @@ Resources:
             Action: 'sts:AssumeRole'
       ManagedPolicyArns:
         - arn:aws:iam::aws:policy/service-role/AWSLambdaBasicExecutionRole
+        - arn:aws:iam::aws:policy/AWSXRayDaemonWriteAccess
       Policies:
         - PolicyName: DynamoDBAccess
           PolicyDocument:
@@ -393,3 +588,51 @@ Outputs:
     Value: !Ref ConnectionsTable
     Export:
       Name: ConnectionsTableName
+
+  WorkspaceMembersTableName:
+    Description: Workspace Members DynamoDB Table Name
+    Value: !Ref WorkspaceMembersTable
+    Export:
+      Name: WorkspaceMembersTableName
+
+  CategoriesTableName:
+    Description: Categories DynamoDB Table Name
+    Value: !Ref CategoriesTable
+    Export:
+      Name: CategoriesTableName
+
+  TagsTableName:
+    Description: Tags DynamoDB Table Name
+    Value: !Ref TagsTable
+    Export:
+      Name: TagsTableName
+
+  TaskAssigneesTableName:
+    Description: Task Assignees DynamoDB Table Name
+    Value: !Ref TaskAssigneesTable
+    Export:
+      Name: TaskAssigneesTableName
+
+  TaskTagsTableName:
+    Description: Task Tags DynamoDB Table Name
+    Value: !Ref TaskTagsTable
+    Export:
+      Name: TaskTagsTableName
+
+  CommentsTableName:
+    Description: Comments DynamoDB Table Name
+    Value: !Ref CommentsTable
+    Export:
+      Name: CommentsTableName
+
+  NotificationsTableName:
+    Description: Notifications DynamoDB Table Name
+    Value: !Ref NotificationsTable
+    Export:
+      Name: NotificationsTableName
+
+  DiscordSettingsTableName:
+    Description: Discord Settings DynamoDB Table Name
+    Value: !Ref DiscordSettingsTable
+    Export:
+      Name: DiscordSettingsTableName

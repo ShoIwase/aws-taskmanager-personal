@@ -1,8 +1,2 @@
-// https://on.cypress.io/api
-
-describe('My First Test', () => {
-  it('visits the app root url', () => {
-    cy.visit('/')
-    cy.contains('h1', 'You did it!')
-  })
-})
+// Placeholder — real E2E specs live in auth.cy.ts, workspaces.cy.ts,
+// notifications.cy.ts, and dashboard.cy.ts

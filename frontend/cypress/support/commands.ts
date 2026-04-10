@@ -1,39 +1,35 @@
 /// <reference types="cypress" />
-// ***********************************************
-// This example commands.ts shows you how to
-// create various custom commands and overwrite
-// existing commands.
-//
-// For more comprehensive examples of custom
-// commands please read more here:
-// https://on.cypress.io/custom-commands
-// ***********************************************
-//
-//
-// -- This is a parent command --
-// Cypress.Commands.add('login', (email, password) => { ... })
-//
-//
-// -- This is a child command --
-// Cypress.Commands.add('drag', { prevSubject: 'element'}, (subject, options) => { ... })
-//
-//
-// -- This is a dual command --
-// Cypress.Commands.add('dismiss', { prevSubject: 'optional'}, (subject, options) => { ... })
-//
-//
-// -- This will overwrite an existing command --
-// Cypress.Commands.overwrite('visit', (originalFn, url, options) => { ... })
-//
-// declare global {
-//   namespace Cypress {
-//     interface Chainable {
-//       login(email: string, password: string): Chainable<void>
-//       drag(subject: string, options?: Partial<TypeOptions>): Chainable<Element>
-//       dismiss(subject: string, options?: Partial<TypeOptions>): Chainable<Element>
-//       visit(originalFn: CommandOriginalFn, url: string, options: Partial<VisitOptions>): Chainable<Element>
-//     }
-//   }
-// }
+
+/**
+ * Custom Cypress commands for AWS TaskManager E2E tests.
+ *
+ * cy.login(email, password) — intercepts auth APIs and sets tokens in localStorage
+ *   so subsequent page visits are treated as authenticated.
+ */
+Cypress.Commands.add('login', (email: string = 'test@example.com', _password: string = 'Password1!') => {
+  // Stub the /auth/refresh and /auth/me endpoints that restoreSession() calls
+  cy.intercept('POST', '**/auth/refresh', {
+    statusCode: 200,
+    body: { idToken: 'id-tok', accessToken: 'acc-tok', refreshToken: 'ref-tok', expiresIn: 3600 },
+  }).as('refresh')
+
+  cy.intercept('GET', '**/auth/me', {
+    statusCode: 200,
+    body: { userId: 'u1', email, displayName: 'Test User', timezone: 'Asia/Tokyo' },
+  }).as('me')
+
+  // Plant a refresh token so restoreSession() proceeds
+  cy.window().then((win) => {
+    win.localStorage.setItem('tm_rt', 'ref-tok')
+  })
+})
+
+declare global {
+  namespace Cypress {
+    interface Chainable {
+      login(email?: string, password?: string): Chainable<void>
+    }
+  }
+}
 
 export {}

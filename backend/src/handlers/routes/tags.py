@@ -1,0 +1,115 @@
+"""Tag CRUD (per workspace)."""
+import re
+import boto3
+from aws_lambda_powertools.event_handler.api_gateway import Router
+from pydantic import BaseModel, Field, field_validator, ValidationError
+
+from handlers.common import (
+    ok, err, tbl, get_user_id, require_membership, new_id, now_ts,
+    TAGS_TABLE,
+)
+
+router = Router()
+_COLOR_RE = re.compile(r'^#[0-9a-fA-F]{6}$')
+
+
+class TagBody(BaseModel):
+    name:  str = Field(..., min_length=1, max_length=50)
+    color: str = Field('#64748b', min_length=7, max_length=7)
+
+    @field_validator('color')
+    @classmethod
+    def validate_color(cls, v: str) -> str:
+        if not _COLOR_RE.match(v):
+            raise ValueError('color must be #RRGGBB')
+        return v
+
+
+@router.get('/workspaces/<ws_id>/tags')
+def list_tags(ws_id: str):
+    try:
+        user_id = get_user_id(router)
+    except PermissionError:
+        return err('Unauthorized', 401)
+
+    try:
+        require_membership(ws_id, user_id)
+    except (ValueError, PermissionError) as e:
+        return err(str(e), 403)
+
+    items = tbl(TAGS_TABLE).query(
+        KeyConditionExpression=boto3.dynamodb.conditions.Key('workspaceId').eq(ws_id),
+    ).get('Items', [])
+    return ok({'tags': items})
+
+
+@router.post('/workspaces/<ws_id>/tags')
+def create_tag(ws_id: str):
+    try:
+        user_id = get_user_id(router)
+    except PermissionError:
+        return err('Unauthorized', 401)
+
+    try:
+        require_membership(ws_id, user_id, min_role='member')
+    except (ValueError, PermissionError) as e:
+        return err(str(e), 403)
+
+    try:
+        body = TagBody(**router.current_event.json_body)
+    except ValidationError as e:
+        return err(str(e))
+
+    item = {
+        'workspaceId': ws_id,
+        'tagId':       new_id(),
+        'name':        body.name,
+        'color':       body.color,
+        'createdBy':   user_id,
+        'createdAt':   now_ts(),
+    }
+    tbl(TAGS_TABLE).put_item(Item=item)
+    return ok(item, status=201)
+
+
+@router.put('/workspaces/<ws_id>/tags/<tag_id>')
+def update_tag(ws_id: str, tag_id: str):
+    try:
+        user_id = get_user_id(router)
+    except PermissionError:
+        return err('Unauthorized', 401)
+
+    try:
+        require_membership(ws_id, user_id, min_role='member')
+    except (ValueError, PermissionError) as e:
+        return err(str(e), 403)
+
+    try:
+        body = TagBody(**router.current_event.json_body)
+    except ValidationError as e:
+        return err(str(e))
+
+    updated = tbl(TAGS_TABLE).update_item(
+        Key={'workspaceId': ws_id, 'tagId': tag_id},
+        UpdateExpression='SET #nm = :nm, color = :color',
+        ExpressionAttributeNames={'#nm': 'name'},
+        ExpressionAttributeValues={':nm': body.name, ':color': body.color},
+        ReturnValues='ALL_NEW',
+    )
+    return ok(updated['Attributes'])
+
+
+@router.delete('/workspaces/<ws_id>/tags/<tag_id>')
+def delete_tag(ws_id: str, tag_id: str):
+    try:
+        user_id = get_user_id(router)
+    except PermissionError:
+        return err('Unauthorized', 401)
+
+    try:
+        require_membership(ws_id, user_id, min_role='member')
+    except (ValueError, PermissionError) as e:
+        return err(str(e), 403)
+
+    tbl(TAGS_TABLE).delete_item(Key={'workspaceId': ws_id, 'tagId': tag_id})
+    return ok({'message': 'Tag deleted'})
