@@ -1,0 +1,267 @@
+"""
+TaskManager Reminder Worker (ECS Fargate)
+
+Triggered by EventBridge Cron (every hour).
+- Scans DynamoDB for tasks with reminderAt <= now (and not yet reminded).
+- Creates in-app notifications for each assigned user.
+- Sends Discord embed notifications per workspace (if webhook configured).
+
+Security notes:
+- Discord webhook URLs are read from DynamoDB DiscordSettings table, never hard-coded.
+- DynamoDB scan uses FilterExpression (server-side filtering).
+- No user credentials are handled here.
+"""
+import json
+import os
+import time
+import uuid
+import urllib.request
+import urllib.error
+import logging
+import boto3
+from decimal import Decimal
+
+logging.basicConfig(level=logging.INFO, format='%(levelname)s %(message)s')
+logger = logging.getLogger(__name__)
+
+# ── AWS clients ───────────────────────────────────────────────────────────────
+dynamodb = boto3.resource('dynamodb')
+
+# ── Environment ───────────────────────────────────────────────────────────────
+TASKS_TABLE           = os.environ['TASKS_TABLE']
+TASK_ASSIGNEES_TABLE  = os.environ['TASK_ASSIGNEES_TABLE']
+NOTIFICATIONS_TABLE   = os.environ['NOTIFICATIONS_TABLE']
+DISCORD_SETTINGS_TABLE = os.environ['DISCORD_SETTINGS_TABLE']
+# How many seconds ahead for dueDate-based notifications (default: 24 h)
+NOTIFY_WINDOW_SECONDS = int(os.environ.get('NOTIFY_WINDOW_SECONDS', str(24 * 3600)))
+# TTL for in-app notifications: 90 days
+NOTIF_TTL_SECONDS     = 90 * 24 * 3600
+
+
+def _int(val) -> int:
+    return int(val) if isinstance(val, Decimal) else val
+
+
+# ── Task query ────────────────────────────────────────────────────────────────
+
+def get_reminder_tasks(now: int) -> list[dict]:
+    """
+    Return tasks whose reminderAt <= now and are not done/cancelled.
+    We update reminderAt to 0 after notifying to prevent duplicate sends.
+    """
+    table = dynamodb.Table(TASKS_TABLE)
+    expr  = boto3.dynamodb.conditions
+    items: list[dict] = []
+    kwargs = dict(
+        FilterExpression=(
+            expr.Attr('reminderAt').gt(0)
+            & expr.Attr('reminderAt').lte(now)
+            & expr.Attr('status').is_in(['todo', 'in_progress', 'in_review'])
+        ),
+    )
+    while True:
+        resp = table.scan(**kwargs)
+        items.extend(resp.get('Items', []))
+        last = resp.get('LastEvaluatedKey')
+        if not last:
+            break
+        kwargs['ExclusiveStartKey'] = last
+    return items
+
+
+def get_due_soon_tasks(now: int, window: int) -> list[dict]:
+    """Return tasks due within [now, now+window] (for Discord summary)."""
+    table = dynamodb.Table(TASKS_TABLE)
+    expr  = boto3.dynamodb.conditions
+    items: list[dict] = []
+    kwargs = dict(
+        FilterExpression=(
+            expr.Attr('dueDate').between(now, now + window)
+            & expr.Attr('status').is_in(['todo', 'in_progress', 'in_review'])
+        ),
+    )
+    while True:
+        resp = table.scan(**kwargs)
+        items.extend(resp.get('Items', []))
+        last = resp.get('LastEvaluatedKey')
+        if not last:
+            break
+        kwargs['ExclusiveStartKey'] = last
+    return items
+
+
+# ── In-app notifications ──────────────────────────────────────────────────────
+
+def get_assignees(workspace_id: str, task_id: str) -> list[str]:
+    """Return list of userId assigned to the task."""
+    resp = dynamodb.Table(TASK_ASSIGNEES_TABLE).query(
+        KeyConditionExpression=boto3.dynamodb.conditions.Key('taskId').eq(task_id),
+    )
+    return [item['userId'] for item in resp.get('Items', [])]
+
+
+def create_notification(user_id: str, title: str, body: str, metadata: dict) -> None:
+    now = int(time.time())
+    dynamodb.Table(NOTIFICATIONS_TABLE).put_item(Item={
+        'userId':         user_id,
+        'notificationId': str(uuid.uuid4()),
+        'type':           'reminder',
+        'title':          title,
+        'body':           body,
+        'metadata':       {k: str(v) for k, v in metadata.items()},
+        'isRead':         False,
+        'createdAt':      now,
+        'ttl':            now + NOTIF_TTL_SECONDS,
+    })
+
+
+def clear_reminder(workspace_id: str, task_id: str) -> None:
+    """Set reminderAt = 0 to prevent re-sending."""
+    dynamodb.Table(TASKS_TABLE).update_item(
+        Key={'workspaceId': workspace_id, 'taskId': task_id},
+        UpdateExpression='SET reminderAt = :z',
+        ExpressionAttributeValues={':z': 0},
+    )
+
+
+# ── Discord notifications ─────────────────────────────────────────────────────
+
+def get_discord_settings(workspace_id: str) -> dict | None:
+    item = dynamodb.Table(DISCORD_SETTINGS_TABLE).get_item(
+        Key={'workspaceId': workspace_id}
+    ).get('Item')
+    if not item or not item.get('enabled') or not item.get('webhookUrl'):
+        return None
+    return item
+
+
+def send_discord_embed(webhook_url: str, title: str, description: str, color: int = 0xf57c00) -> None:
+    payload = json.dumps({
+        'embeds': [{
+            'title':       title,
+            'description': description,
+            'color':       color,
+        }]
+    }).encode()
+    req = urllib.request.Request(
+        webhook_url,
+        data=payload,
+        headers={'Content-Type': 'application/json'},
+        method='POST',
+    )
+    try:
+        with urllib.request.urlopen(req, timeout=10) as resp:  # nosec — internal call
+            if resp.status not in (200, 204):
+                logger.warning('Discord returned unexpected status %d', resp.status)
+    except urllib.error.HTTPError as exc:
+        logger.error('Discord webhook HTTP error: %s', exc)
+
+
+# ── Main ─────────────────────────────────────────────────────────────────────
+
+def main() -> None:
+    now = int(time.time())
+    logger.info('Reminder worker started. now=%d', now)
+
+    # ── 1. Process reminderAt tasks ────────────────────────────────────────────
+    try:
+        reminder_tasks = get_reminder_tasks(now)
+    except Exception:
+        logger.exception('Failed to query reminder tasks')
+        raise
+
+    logger.info('Found %d reminder task(s)', len(reminder_tasks))
+
+    for task in reminder_tasks:
+        ws_id   = task['workspaceId']
+        task_id = task['taskId']
+        title   = task.get('title', '(タイトルなし)')
+        due_ts  = _int(task.get('dueDate', 0))
+        due_str = time.strftime('%Y-%m-%d', time.localtime(due_ts)) if due_ts else '未設定'
+
+        # In-app notifications for each assignee
+        assignees = get_assignees(ws_id, task_id)
+        for uid in assignees:
+            try:
+                create_notification(
+                    uid,
+                    f'リマインダー: {title}',
+                    f'期限: {due_str}  ステータス: {task.get("status", "")}',
+                    {'workspaceId': ws_id, 'taskId': task_id},
+                )
+            except Exception:
+                logger.exception('Failed to create notification for user %s', uid)
+
+        # Discord notification for the workspace
+        try:
+            ds = get_discord_settings(ws_id)
+            if ds:
+                events = ds.get('events', [])
+                if not events or 'reminder' in events:
+                    send_discord_embed(
+                        ds['webhookUrl'],
+                        f'⏰ リマインダー: {title}',
+                        f'**期限**: {due_str}\n**ステータス**: {task.get("status", "")}\n**ワークスペース**: `{ws_id}`',
+                        color=0xf57c00,
+                    )
+        except Exception:
+            logger.exception('Discord notification failed for workspace %s', ws_id)
+
+        # Clear the reminderAt so it doesn't fire again
+        try:
+            clear_reminder(ws_id, task_id)
+        except Exception:
+            logger.exception('Failed to clear reminderAt for task %s', task_id)
+
+    # ── 2. Discord due-soon digest (separate from reminder) ────────────────────
+    try:
+        due_tasks = get_due_soon_tasks(now, NOTIFY_WINDOW_SECONDS)
+    except Exception:
+        logger.exception('Failed to query due-soon tasks')
+        return
+
+    if not due_tasks:
+        logger.info('No upcoming tasks for due-soon digest.')
+        return
+
+    logger.info('Found %d due-soon task(s)', len(due_tasks))
+
+    # Group by workspace
+    by_ws: dict[str, list[dict]] = {}
+    for task in due_tasks:
+        ws_id = task['workspaceId']
+        by_ws.setdefault(ws_id, []).append(task)
+
+    for ws_id, ws_tasks in by_ws.items():
+        try:
+            ds = get_discord_settings(ws_id)
+            if not ds:
+                continue
+            events = ds.get('events', [])
+            if events and 'due_soon' not in events:
+                continue
+
+            lines = []
+            for t in ws_tasks[:20]:
+                due_ts  = _int(t.get('dueDate', 0))
+                due_str = time.strftime('%Y-%m-%d', time.localtime(due_ts)) if due_ts else '未設定'
+                lines.append(f"• **{t.get('title', '')}** — 期限 {due_str} ({t.get('status', '')})")
+
+            description = '\n'.join(lines)
+            if len(by_ws[ws_id]) > 20:
+                description += f'\n…他 {len(by_ws[ws_id]) - 20} 件'
+
+            send_discord_embed(
+                ds['webhookUrl'],
+                '📋 期限が近いタスク一覧',
+                description,
+                color=0x1976d2,
+            )
+        except Exception:
+            logger.exception('Discord due-soon digest failed for workspace %s', ws_id)
+
+    logger.info('Reminder worker finished.')
+
+
+if __name__ == '__main__':
+    main()

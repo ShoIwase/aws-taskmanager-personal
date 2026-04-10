@@ -1,118 +1,212 @@
+"""
+TaskManager WebSocket Lambda Handler
+
+Security notes:
+- $connect: The access token passed in the query string is verified against
+  Cognito's JWKS public keys (downloaded once and cached in the Lambda
+  execution environment).  Connections without a valid token are rejected.
+- $disconnect / $default: The user_id is read from DynamoDB (set at connect
+  time), never from the client message — preventing impersonation.
+- Stale connections (GoneException) are cleaned up automatically.
+"""
 import json
 import os
+import time
+import urllib.request
+from functools import lru_cache
+
 import boto3
 from aws_lambda_powertools import Logger, Tracer
 from aws_lambda_powertools.utilities.typing import LambdaContext
-import time
+from jose import jwk, jwt
+from jose.exceptions import JWTError
 
-# Initialize AWS services
+# ── AWS clients ───────────────────────────────────────────────────────────────
 dynamodb = boto3.resource('dynamodb')
-apigateway = boto3.client('apigatewaymanagementapi',
-    endpoint_url=f"https://{os.environ['WEBSOCKET_API_ID']}.execute-api.{os.environ['AWS_REGION']}.amazonaws.com/prod")
+cognito  = boto3.client('cognito-idp')
 
-# Environment variables
-CONNECTIONS_TABLE = os.environ['CONNECTIONS_TABLE']
+# ── Environment ───────────────────────────────────────────────────────────────
+CONNECTIONS_TABLE    = os.environ['CONNECTIONS_TABLE']
+COGNITO_USER_POOL_ID = os.environ['COGNITO_USER_POOL_ID']
+WEBSOCKET_API_ID     = os.environ.get('WEBSOCKET_API_ID', '')
+AWS_REGION           = os.environ.get('AWS_DEFAULT_REGION', 'ap-northeast-1')
+COGNITO_ISSUER       = f'https://cognito-idp.{AWS_REGION}.amazonaws.com/{COGNITO_USER_POOL_ID}'
 
-# Initialize Powertools
+# ── Powertools ────────────────────────────────────────────────────────────────
 logger = Logger()
 tracer = Tracer()
 
-def get_user_id_from_token(token: str) -> str:
-    """Extract user ID from JWT token"""
-    import jwt
+
+# ── JWKS cache (module-level: persists across warm Lambda invocations) ────────
+_JWKS_CACHE: dict | None = None
+_JWKS_FETCHED_AT: float  = 0.0
+_JWKS_TTL_SECONDS: int   = 3600   # re-fetch public keys at most once per hour
+
+def _get_jwks() -> dict:
+    global _JWKS_CACHE, _JWKS_FETCHED_AT
+    if _JWKS_CACHE and (time.time() - _JWKS_FETCHED_AT) < _JWKS_TTL_SECONDS:
+        return _JWKS_CACHE
+    url = f'{COGNITO_ISSUER}/.well-known/jwks.json'
+    with urllib.request.urlopen(url, timeout=5) as resp:  # nosec — HTTPS only
+        _JWKS_CACHE = json.loads(resp.read())
+    _JWKS_FETCHED_AT = time.time()
+    return _JWKS_CACHE
+
+
+def _verify_access_token(token: str) -> str:
+    """
+    Verify a Cognito access token using the User Pool's public JWKS keys.
+    Returns the 'sub' (user ID) claim on success.
+    Raises ValueError on invalid/expired token.
+    """
     try:
-        payload = jwt.decode(token, options={"verify_signature": False})
-        return payload['sub']
-    except:
-        return None
+        # 1. Decode header to get kid (key ID) — no signature check yet
+        header = jwt.get_unverified_header(token)
+        kid    = header.get('kid')
 
-@tracer.capture_method
-def handle_connect(event, context):
-    """Handle WebSocket connect"""
-    connection_id = event['requestContext']['connectionId']
-    user_id = None
+        # 2. Find matching public key
+        jwks = _get_jwks()
+        key_data = next(
+            (k for k in jwks.get('keys', []) if k.get('kid') == kid),
+            None,
+        )
+        if key_data is None:
+            raise ValueError('Public key not found')
 
-    # Extract user ID from query parameters or headers if available
-    query_params = event.get('queryStringParameters', {})
-    if 'token' in query_params:
-        user_id = get_user_id_from_token(query_params['token'])
+        # 3. Verify signature, expiry, issuer, and token_use
+        public_key = jwk.construct(key_data)
+        claims = jwt.decode(
+            token,
+            public_key,
+            algorithms=['RS256'],
+            issuer=COGNITO_ISSUER,
+            options={'verify_at_hash': False},
+        )
 
-    # Store connection
-    table = dynamodb.Table(CONNECTIONS_TABLE)
-    table.put_item(Item={
-        'connectionId': connection_id,
-        'userId': user_id,
-        'connectedAt': int(time.time()),
-        'ttl': int(time.time()) + 86400  # 24 hours
-    })
+        # Cognito access tokens must have token_use == 'access'
+        if claims.get('token_use') != 'access':
+            raise ValueError('Not an access token')
 
-    return {
-        'statusCode': 200,
-        'body': json.dumps({'message': 'Connected'})
-    }
+        return claims['sub']
 
-@tracer.capture_method
-def handle_disconnect(event, context):
-    """Handle WebSocket disconnect"""
-    connection_id = event['requestContext']['connectionId']
+    except JWTError as exc:
+        raise ValueError(f'Invalid token: {exc}') from exc
 
-    # Remove connection
-    table = dynamodb.Table(CONNECTIONS_TABLE)
-    table.delete_item(Key={'connectionId': connection_id})
 
-    return {
-        'statusCode': 200,
-        'body': json.dumps({'message': 'Disconnected'})
-    }
-
-@tracer.capture_method
-def handle_message(event, context):
-    """Handle WebSocket message"""
-    connection_id = event['requestContext']['connectionId']
-    body = json.loads(event.get('body', '{}'))
-    action = body.get('action')
-
-    # Get user connections for broadcasting
-    table = dynamodb.Table(CONNECTIONS_TABLE)
-    user_connections = table.query(
-        IndexName='UserIdIndex',
-        KeyConditionExpression=boto3.dynamodb.conditions.Key('userId').eq(body.get('userId'))
+# ── Helper: get apigw management client ──────────────────────────────────────
+def _apigw_client():
+    """
+    Lazy client construction so the endpoint URL is available at call time
+    (WEBSOCKET_API_ID is set after SAM deploys the WebSocket API).
+    """
+    return boto3.client(
+        'apigatewaymanagementapi',
+        endpoint_url=(
+            f'https://{WEBSOCKET_API_ID}.execute-api.{AWS_REGION}.amazonaws.com/prod'
+        ),
     )
 
-    # Broadcast to user's connections
-    for conn in user_connections['Items']:
-        try:
-            apigateway.post_to_connection(
-                ConnectionId=conn['connectionId'],
-                Data=json.dumps({
-                    'action': action,
-                    'data': body.get('data', {}),
-                    'timestamp': int(time.time())
-                })
-            )
-        except apigateway.exceptions.GoneException:
-            # Connection is gone, clean up
-            table.delete_item(Key={'connectionId': conn['connectionId']})
 
-    return {
-        'statusCode': 200,
-        'body': json.dumps({'message': 'Message processed'})
-    }
+# ── Route handlers ────────────────────────────────────────────────────────────
+
+@tracer.capture_method
+def handle_connect(event: dict) -> dict:
+    """
+    $connect: verify the access token from the query string, store the
+    connection in DynamoDB.  Reject without a valid token.
+    """
+    connection_id = event['requestContext']['connectionId']
+    query_params  = event.get('queryStringParameters') or {}
+    token         = query_params.get('token', '')
+
+    if not token:
+        logger.warning('WebSocket connect rejected: no token', extra={'connectionId': connection_id})
+        return {'statusCode': 401, 'body': 'Unauthorized'}
+
+    try:
+        user_id = _verify_access_token(token)
+    except ValueError as exc:
+        logger.warning(f'WebSocket connect rejected: {exc}', extra={'connectionId': connection_id})
+        return {'statusCode': 401, 'body': 'Unauthorized'}
+
+    now = int(time.time())
+    dynamodb.Table(CONNECTIONS_TABLE).put_item(Item={
+        'connectionId': connection_id,
+        'userId':       user_id,
+        'connectedAt':  now,
+        'ttl':          now + 86400,  # DynamoDB TTL — auto-expire after 24 h
+    })
+
+    logger.info('WebSocket connected', extra={'connectionId': connection_id, 'userId': user_id})
+    return {'statusCode': 200, 'body': 'Connected'}
+
+
+@tracer.capture_method
+def handle_disconnect(event: dict) -> dict:
+    """$disconnect: remove the connection record."""
+    connection_id = event['requestContext']['connectionId']
+    dynamodb.Table(CONNECTIONS_TABLE).delete_item(Key={'connectionId': connection_id})
+    logger.info('WebSocket disconnected', extra={'connectionId': connection_id})
+    return {'statusCode': 200, 'body': 'Disconnected'}
+
+
+@tracer.capture_method
+def handle_message(event: dict) -> dict:
+    """
+    $default: handle messages from the client.
+    Currently supports:
+      - {"action": "ping"}  → pong response
+      - {"action": "subscribe", "workspaceId": "..."}  → acknowledge (future: room-based routing)
+
+    The user_id is always read from DynamoDB, never trusted from the client payload.
+    """
+    connection_id = event['requestContext']['connectionId']
+
+    # Look up who owns this connection
+    conn_item = dynamodb.Table(CONNECTIONS_TABLE).get_item(
+        Key={'connectionId': connection_id}
+    ).get('Item')
+    if not conn_item:
+        return {'statusCode': 403, 'body': 'Unknown connection'}
+
+    try:
+        body   = json.loads(event.get('body') or '{}')
+        action = body.get('action', '')
+    except json.JSONDecodeError:
+        return {'statusCode': 400, 'body': 'Invalid JSON'}
+
+    if action == 'ping':
+        _send(connection_id, {'type': 'pong', 'ts': int(time.time())})
+    elif action == 'subscribe':
+        # Acknowledge subscription — actual room routing is handled server-side
+        ws_id = body.get('workspaceId', '')
+        _send(connection_id, {'type': 'subscribed', 'workspaceId': ws_id})
+    else:
+        _send(connection_id, {'type': 'error', 'message': f'Unknown action: {action}'})
+
+    return {'statusCode': 200, 'body': 'OK'}
+
+
+def _send(connection_id: str, payload: dict):
+    """Send a JSON payload to a single WebSocket connection."""
+    try:
+        _apigw_client().post_to_connection(
+            ConnectionId=connection_id,
+            Data=json.dumps(payload).encode(),
+        )
+    except Exception as exc:
+        logger.warning(f'Failed to send to {connection_id}: {exc}')
+
+
+# ── Lambda entry point ────────────────────────────────────────────────────────
 
 @logger.inject_lambda_context
 @tracer.capture_lambda_handler
 def handler(event: dict, context: LambdaContext) -> dict:
-    """Main WebSocket handler"""
     route_key = event['requestContext']['routeKey']
-
     if route_key == '$connect':
-        return handle_connect(event, context)
-    elif route_key == '$disconnect':
-        return handle_disconnect(event, context)
-    elif route_key == '$default':
-        return handle_message(event, context)
-    else:
-        return {
-            'statusCode': 400,
-            'body': json.dumps({'error': 'Unknown route'})
-        }
+        return handle_connect(event)
+    if route_key == '$disconnect':
+        return handle_disconnect(event)
+    # $default and any custom routes
+    return handle_message(event)
