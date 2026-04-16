@@ -130,7 +130,7 @@ export const auth = {
     ),
 
   login: (email: string, password: string) =>
-    request<LoginResponse>('POST', '/auth/login', { email, password }),
+    request<LoginResponse>('POST', '/auth/login', { email, password }, false),
 
   refresh: () => refreshTokens(),
 
