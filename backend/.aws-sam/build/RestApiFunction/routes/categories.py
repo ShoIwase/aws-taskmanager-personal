@@ -1,0 +1,115 @@
+"""Category CRUD (per workspace)."""
+import re
+import boto3
+from aws_lambda_powertools.event_handler.api_gateway import Router
+from pydantic import BaseModel, Field, field_validator, ValidationError
+
+from common import (
+    ok, err, tbl, get_user_id, require_membership, new_id, now_ts,
+    CATEGORIES_TABLE,
+)
+
+router = Router()
+_COLOR_RE = re.compile(r'^#[0-9a-fA-F]{6}$')
+
+
+class CategoryBody(BaseModel):
+    name:  str = Field(..., min_length=1, max_length=50)
+    color: str = Field('#6366f1', min_length=7, max_length=7)
+
+    @field_validator('color')
+    @classmethod
+    def validate_color(cls, v: str) -> str:
+        if not _COLOR_RE.match(v):
+            raise ValueError('color must be #RRGGBB')
+        return v
+
+
+@router.get('/workspaces/<ws_id>/categories')
+def list_categories(ws_id: str):
+    try:
+        user_id = get_user_id(router)
+    except PermissionError:
+        return err('Unauthorized', 401)
+
+    try:
+        require_membership(ws_id, user_id)
+    except (ValueError, PermissionError) as e:
+        return err(str(e), 403)
+
+    items = tbl(CATEGORIES_TABLE).query(
+        KeyConditionExpression=boto3.dynamodb.conditions.Key('workspaceId').eq(ws_id),
+    ).get('Items', [])
+    return ok({'categories': items})
+
+
+@router.post('/workspaces/<ws_id>/categories')
+def create_category(ws_id: str):
+    try:
+        user_id = get_user_id(router)
+    except PermissionError:
+        return err('Unauthorized', 401)
+
+    try:
+        require_membership(ws_id, user_id, min_role='member')
+    except (ValueError, PermissionError) as e:
+        return err(str(e), 403)
+
+    try:
+        body = CategoryBody(**router.current_event.json_body)
+    except ValidationError as e:
+        return err(str(e))
+
+    item = {
+        'workspaceId': ws_id,
+        'categoryId':  new_id(),
+        'name':        body.name,
+        'color':       body.color,
+        'createdBy':   user_id,
+        'createdAt':   now_ts(),
+    }
+    tbl(CATEGORIES_TABLE).put_item(Item=item)
+    return ok(item, status=201)
+
+
+@router.put('/workspaces/<ws_id>/categories/<cat_id>')
+def update_category(ws_id: str, cat_id: str):
+    try:
+        user_id = get_user_id(router)
+    except PermissionError:
+        return err('Unauthorized', 401)
+
+    try:
+        require_membership(ws_id, user_id, min_role='member')
+    except (ValueError, PermissionError) as e:
+        return err(str(e), 403)
+
+    try:
+        body = CategoryBody(**router.current_event.json_body)
+    except ValidationError as e:
+        return err(str(e))
+
+    updated = tbl(CATEGORIES_TABLE).update_item(
+        Key={'workspaceId': ws_id, 'categoryId': cat_id},
+        UpdateExpression='SET #nm = :nm, color = :color',
+        ExpressionAttributeNames={'#nm': 'name'},
+        ExpressionAttributeValues={':nm': body.name, ':color': body.color},
+        ReturnValues='ALL_NEW',
+    )
+    return ok(updated['Attributes'])
+
+
+@router.delete('/workspaces/<ws_id>/categories/<cat_id>')
+def delete_category(ws_id: str, cat_id: str):
+    try:
+        user_id = get_user_id(router)
+    except PermissionError:
+        return err('Unauthorized', 401)
+
+    try:
+        require_membership(ws_id, user_id, min_role='member')
+    except (ValueError, PermissionError) as e:
+        return err(str(e), 403)
+
+    tbl(CATEGORIES_TABLE).delete_item(Key={'workspaceId': ws_id, 'categoryId': cat_id})
+    return ok({'message': 'Category deleted'})

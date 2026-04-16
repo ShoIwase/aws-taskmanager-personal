@@ -26,10 +26,10 @@ async function stubAuth(page: import('@playwright/test').Page) {
 }
 
 async function visitNotifications(page: import('@playwright/test').Page, notifications: object[]) {
-  await page.route('**/notifications**', r => r.fulfill({
-    status: 200, contentType: 'application/json',
-    body: JSON.stringify({ notifications }),
-  }))
+  await page.route('**/notifications**', r => {
+    if (r.request().resourceType() === 'document') { r.continue(); return }
+    r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ notifications }) })
+  })
   await page.goto('/notifications')
 }
 

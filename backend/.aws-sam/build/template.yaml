@@ -1,0 +1,456 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Transform: AWS::Serverless-2016-10-31
+Description: TaskManager - SAM Serverless Template
+Parameters:
+  EnvironmentName:
+    Type: String
+    Default: prod
+  CognitoUserPoolId:
+    Type: String
+    Description: ID of the Cognito User Pool
+Globals:
+  Function:
+    Runtime: python3.12
+    Timeout: 30
+    MemorySize: 512
+    Architectures:
+    - x86_64
+    Tracing: Active
+    Environment:
+      Variables:
+        ENVIRONMENT:
+          Ref: EnvironmentName
+        COGNITO_USER_POOL_ID:
+          Ref: CognitoUserPoolId
+        COGNITO_CLIENT_ID:
+          Fn::ImportValue: TaskManagerCognitoClientId
+        USERS_TABLE:
+          Fn::ImportValue: UsersTableName
+        TASKS_TABLE:
+          Fn::ImportValue: TasksTableName
+        WORKSPACES_TABLE:
+          Fn::ImportValue: WorkspacesTableName
+        CONNECTIONS_TABLE:
+          Fn::ImportValue: ConnectionsTableName
+        WORKSPACE_MEMBERS_TABLE:
+          Fn::ImportValue: WorkspaceMembersTableName
+        CATEGORIES_TABLE:
+          Fn::ImportValue: CategoriesTableName
+        TAGS_TABLE:
+          Fn::ImportValue: TagsTableName
+        TASK_ASSIGNEES_TABLE:
+          Fn::ImportValue: TaskAssigneesTableName
+        TASK_TAGS_TABLE:
+          Fn::ImportValue: TaskTagsTableName
+        COMMENTS_TABLE:
+          Fn::ImportValue: CommentsTableName
+        NOTIFICATIONS_TABLE:
+          Fn::ImportValue: NotificationsTableName
+        DISCORD_SETTINGS_TABLE:
+          Fn::ImportValue: DiscordSettingsTableName
+        CLOUDFRONT_DOMAIN:
+          Fn::ImportValue: TaskManagerCloudFrontDomainName
+Resources:
+  TaskManagerApi:
+    Type: AWS::Serverless::Api
+    Properties:
+      Name:
+        Fn::Sub: TaskManager-REST-API-${EnvironmentName}
+      StageName:
+        Ref: EnvironmentName
+      TracingEnabled: true
+      Cors:
+        AllowMethods: '''GET,POST,PUT,PATCH,DELETE,OPTIONS'''
+        AllowHeaders: '''Authorization,Content-Type'''
+        AllowOrigin:
+          Fn::Sub:
+          - '''https://${Domain}'''
+          - Domain:
+              Fn::ImportValue: TaskManagerCloudFrontDomainName
+      Auth:
+        DefaultAuthorizer: CognitoAuthorizer
+        Authorizers:
+          CognitoAuthorizer:
+            UserPoolArn:
+              Fn::Sub: arn:aws:cognito-idp:${AWS::Region}:${AWS::AccountId}:userpool/${CognitoUserPoolId}
+        AddDefaultAuthorizerToCorsPreflight: false
+  RestApiFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      FunctionName:
+        Fn::Sub: TaskManager-REST-API-${EnvironmentName}
+      CodeUri: RestApiFunction
+      Handler: rest_api.handler
+      Role:
+        Fn::ImportValue: TaskManagerRestApiExecutionRoleArn
+      Environment:
+        Variables:
+          WEBSOCKET_API_ID:
+            Ref: WebSocketApi
+      Events:
+        AuthSignup:
+          Type: Api
+          Properties:
+            RestApiId:
+              Ref: TaskManagerApi
+            Path: /auth/signup
+            Method: POST
+            Auth:
+              Authorizer: NONE
+        AuthLogin:
+          Type: Api
+          Properties:
+            RestApiId:
+              Ref: TaskManagerApi
+            Path: /auth/login
+            Method: POST
+            Auth:
+              Authorizer: NONE
+        AuthRefresh:
+          Type: Api
+          Properties:
+            RestApiId:
+              Ref: TaskManagerApi
+            Path: /auth/refresh
+            Method: POST
+            Auth:
+              Authorizer: NONE
+        AuthForgotPassword:
+          Type: Api
+          Properties:
+            RestApiId:
+              Ref: TaskManagerApi
+            Path: /auth/forgot-password
+            Method: POST
+            Auth:
+              Authorizer: NONE
+        AuthMe:
+          Type: Api
+          Properties:
+            RestApiId:
+              Ref: TaskManagerApi
+            Path: /auth/me
+            Method: GET
+        GetDashboard:
+          Type: Api
+          Properties:
+            RestApiId:
+              Ref: TaskManagerApi
+            Path: /dashboard
+            Method: GET
+        ListWorkspaces:
+          Type: Api
+          Properties:
+            RestApiId:
+              Ref: TaskManagerApi
+            Path: /workspaces
+            Method: GET
+        CreateWorkspace:
+          Type: Api
+          Properties:
+            RestApiId:
+              Ref: TaskManagerApi
+            Path: /workspaces
+            Method: POST
+        GetWorkspace:
+          Type: Api
+          Properties:
+            RestApiId:
+              Ref: TaskManagerApi
+            Path: /workspaces/{wsId}
+            Method: GET
+        UpdateWorkspace:
+          Type: Api
+          Properties:
+            RestApiId:
+              Ref: TaskManagerApi
+            Path: /workspaces/{wsId}
+            Method: PUT
+        DeleteWorkspace:
+          Type: Api
+          Properties:
+            RestApiId:
+              Ref: TaskManagerApi
+            Path: /workspaces/{wsId}
+            Method: DELETE
+        ListMembers:
+          Type: Api
+          Properties:
+            RestApiId:
+              Ref: TaskManagerApi
+            Path: /workspaces/{wsId}/members
+            Method: GET
+        InviteMember:
+          Type: Api
+          Properties:
+            RestApiId:
+              Ref: TaskManagerApi
+            Path: /workspaces/{wsId}/members
+            Method: POST
+        UpdateMemberRole:
+          Type: Api
+          Properties:
+            RestApiId:
+              Ref: TaskManagerApi
+            Path: /workspaces/{wsId}/members/{memberId}
+            Method: PUT
+        RemoveMember:
+          Type: Api
+          Properties:
+            RestApiId:
+              Ref: TaskManagerApi
+            Path: /workspaces/{wsId}/members/{memberId}
+            Method: DELETE
+        ListCategories:
+          Type: Api
+          Properties:
+            RestApiId:
+              Ref: TaskManagerApi
+            Path: /workspaces/{wsId}/categories
+            Method: GET
+        CreateCategory:
+          Type: Api
+          Properties:
+            RestApiId:
+              Ref: TaskManagerApi
+            Path: /workspaces/{wsId}/categories
+            Method: POST
+        UpdateCategory:
+          Type: Api
+          Properties:
+            RestApiId:
+              Ref: TaskManagerApi
+            Path: /workspaces/{wsId}/categories/{catId}
+            Method: PUT
+        DeleteCategory:
+          Type: Api
+          Properties:
+            RestApiId:
+              Ref: TaskManagerApi
+            Path: /workspaces/{wsId}/categories/{catId}
+            Method: DELETE
+        ListTags:
+          Type: Api
+          Properties:
+            RestApiId:
+              Ref: TaskManagerApi
+            Path: /workspaces/{wsId}/tags
+            Method: GET
+        CreateTag:
+          Type: Api
+          Properties:
+            RestApiId:
+              Ref: TaskManagerApi
+            Path: /workspaces/{wsId}/tags
+            Method: POST
+        UpdateTag:
+          Type: Api
+          Properties:
+            RestApiId:
+              Ref: TaskManagerApi
+            Path: /workspaces/{wsId}/tags/{tagId}
+            Method: PUT
+        DeleteTag:
+          Type: Api
+          Properties:
+            RestApiId:
+              Ref: TaskManagerApi
+            Path: /workspaces/{wsId}/tags/{tagId}
+            Method: DELETE
+        ListTasks:
+          Type: Api
+          Properties:
+            RestApiId:
+              Ref: TaskManagerApi
+            Path: /workspaces/{wsId}/tasks
+            Method: GET
+        CreateTask:
+          Type: Api
+          Properties:
+            RestApiId:
+              Ref: TaskManagerApi
+            Path: /workspaces/{wsId}/tasks
+            Method: POST
+        GetTask:
+          Type: Api
+          Properties:
+            RestApiId:
+              Ref: TaskManagerApi
+            Path: /workspaces/{wsId}/tasks/{taskId}
+            Method: GET
+        UpdateTask:
+          Type: Api
+          Properties:
+            RestApiId:
+              Ref: TaskManagerApi
+            Path: /workspaces/{wsId}/tasks/{taskId}
+            Method: PUT
+        DeleteTask:
+          Type: Api
+          Properties:
+            RestApiId:
+              Ref: TaskManagerApi
+            Path: /workspaces/{wsId}/tasks/{taskId}
+            Method: DELETE
+        ListComments:
+          Type: Api
+          Properties:
+            RestApiId:
+              Ref: TaskManagerApi
+            Path: /workspaces/{wsId}/tasks/{taskId}/comments
+            Method: GET
+        CreateComment:
+          Type: Api
+          Properties:
+            RestApiId:
+              Ref: TaskManagerApi
+            Path: /workspaces/{wsId}/tasks/{taskId}/comments
+            Method: POST
+        UpdateComment:
+          Type: Api
+          Properties:
+            RestApiId:
+              Ref: TaskManagerApi
+            Path: /workspaces/{wsId}/tasks/{taskId}/comments/{commentId}
+            Method: PATCH
+        DeleteComment:
+          Type: Api
+          Properties:
+            RestApiId:
+              Ref: TaskManagerApi
+            Path: /workspaces/{wsId}/tasks/{taskId}/comments/{commentId}
+            Method: DELETE
+        ListNotifications:
+          Type: Api
+          Properties:
+            RestApiId:
+              Ref: TaskManagerApi
+            Path: /notifications
+            Method: GET
+        MarkNotificationsRead:
+          Type: Api
+          Properties:
+            RestApiId:
+              Ref: TaskManagerApi
+            Path: /notifications
+            Method: PATCH
+        GetDiscordSettings:
+          Type: Api
+          Properties:
+            RestApiId:
+              Ref: TaskManagerApi
+            Path: /settings/discord
+            Method: GET
+        SaveDiscordSettings:
+          Type: Api
+          Properties:
+            RestApiId:
+              Ref: TaskManagerApi
+            Path: /settings/discord
+            Method: POST
+    Metadata:
+      SamResourceId: RestApiFunction
+  WebSocketApi:
+    Type: AWS::ApiGatewayV2::Api
+    Properties:
+      Name:
+        Fn::Sub: TaskManager-WebSocket-${EnvironmentName}
+      ProtocolType: WEBSOCKET
+      RouteSelectionExpression: $request.body.action
+  WebSocketFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      FunctionName:
+        Fn::Sub: TaskManager-WebSocket-${EnvironmentName}
+      CodeUri: WebSocketFunction
+      Handler: websocket.handler
+      Role:
+        Fn::ImportValue: TaskManagerWebSocketExecutionRoleArn
+      Environment:
+        Variables:
+          WEBSOCKET_API_ID:
+            Ref: WebSocketApi
+    Metadata:
+      SamResourceId: WebSocketFunction
+  WebSocketFunctionPermission:
+    Type: AWS::Lambda::Permission
+    Properties:
+      Action: lambda:InvokeFunction
+      FunctionName:
+        Fn::GetAtt:
+        - WebSocketFunction
+        - Arn
+      Principal: apigateway.amazonaws.com
+      SourceArn:
+        Fn::Sub: arn:aws:execute-api:${AWS::Region}:${AWS::AccountId}:${WebSocketApi}/*
+  WebSocketIntegration:
+    Type: AWS::ApiGatewayV2::Integration
+    Properties:
+      ApiId:
+        Ref: WebSocketApi
+      IntegrationType: AWS_PROXY
+      IntegrationUri:
+        Fn::Sub: arn:aws:apigateway:${AWS::Region}:lambda:path/2015-03-31/functions/${WebSocketFunction.Arn}/invocations
+  ConnectRoute:
+    Type: AWS::ApiGatewayV2::Route
+    Properties:
+      ApiId:
+        Ref: WebSocketApi
+      RouteKey: $connect
+      AuthorizationType: NONE
+      Target:
+        Fn::Sub: integrations/${WebSocketIntegration}
+  DisconnectRoute:
+    Type: AWS::ApiGatewayV2::Route
+    Properties:
+      ApiId:
+        Ref: WebSocketApi
+      RouteKey: $disconnect
+      AuthorizationType: NONE
+      Target:
+        Fn::Sub: integrations/${WebSocketIntegration}
+  DefaultRoute:
+    Type: AWS::ApiGatewayV2::Route
+    Properties:
+      ApiId:
+        Ref: WebSocketApi
+      RouteKey: $default
+      AuthorizationType: NONE
+      Target:
+        Fn::Sub: integrations/${WebSocketIntegration}
+  WebSocketDeployment:
+    Type: AWS::ApiGatewayV2::Deployment
+    DependsOn:
+    - ConnectRoute
+    - DisconnectRoute
+    - DefaultRoute
+    Properties:
+      ApiId:
+        Ref: WebSocketApi
+  WebSocketStage:
+    Type: AWS::ApiGatewayV2::Stage
+    Properties:
+      ApiId:
+        Ref: WebSocketApi
+      DeploymentId:
+        Ref: WebSocketDeployment
+      StageName:
+        Ref: EnvironmentName
+      DefaultRouteSettings:
+        DataTraceEnabled: false
+Outputs:
+  RestApiEndpoint:
+    Value:
+      Fn::Sub: https://${TaskManagerApi}.execute-api.${AWS::Region}.amazonaws.com/${EnvironmentName}
+    Export:
+      Name: TaskManagerRestApiEndpoint
+  WebSocketEndpoint:
+    Value:
+      Fn::Sub: wss://${WebSocketApi}.execute-api.${AWS::Region}.amazonaws.com/${EnvironmentName}
+    Export:
+      Name: TaskManagerWebSocketEndpoint
+  WebSocketApiId:
+    Value:
+      Ref: WebSocketApi
+    Export:
+      Name: TaskManagerWebSocketApiId

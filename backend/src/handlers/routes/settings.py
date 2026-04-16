@@ -3,7 +3,7 @@ import re
 from aws_lambda_powertools.event_handler.api_gateway import Router
 from pydantic import BaseModel, Field, field_validator, ValidationError
 
-from handlers.common import (
+from common import (
     ok, err, tbl, get_user_id, require_membership,
     DISCORD_SETTINGS_TABLE,
 )

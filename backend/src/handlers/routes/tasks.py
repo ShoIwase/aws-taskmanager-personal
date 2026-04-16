@@ -4,7 +4,7 @@ from aws_lambda_powertools.event_handler.api_gateway import Router
 from pydantic import BaseModel, Field, ValidationError, field_validator
 from typing import Optional, List
 
-from handlers.common import (
+from common import (
     ok, err, tbl, get_user_id, require_membership, new_id, now_ts, broadcast,
     create_notification,
     TASKS_TABLE, WORKSPACE_MEMBERS_TABLE, TASK_ASSIGNEES_TABLE, TASK_TAGS_TABLE,
@@ -173,7 +173,7 @@ def _set_tags(ws_id: str, task_id: str, tag_ids: list[str]):
 
 def _delete_related(task_id: str) -> None:
     """Delete task_assignees, task_tags, and comments associated with a task."""
-    from handlers.common import COMMENTS_TABLE
+    from common import COMMENTS_TABLE
     for table_name, pk_name in [
         (TASK_ASSIGNEES_TABLE, 'userId'),
         (TASK_TAGS_TABLE,      'tagId'),

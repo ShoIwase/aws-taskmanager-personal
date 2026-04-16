@@ -3,7 +3,7 @@ import boto3
 from aws_lambda_powertools.event_handler.api_gateway import Router
 from pydantic import BaseModel, Field, ValidationError
 
-from handlers.common import (
+from common import (
     ok, err, tbl, get_user_id, require_membership, new_id, now_ts,
     broadcast, COMMENTS_TABLE, TASKS_TABLE,
 )
