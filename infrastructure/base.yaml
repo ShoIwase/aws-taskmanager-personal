@@ -8,17 +8,12 @@ Parameters:
     Default: prod
     Description: Environment name
 
-  DomainName:
-    Type: String
-    Default: app.example.com
-    Description: CloudFront domain
-
 Resources:
   # === S3 Bucket (Frontend) ===
-  WebsiteBucket:
+  FrontendBucket:
     Type: AWS::S3::Bucket
     Properties:
-      BucketName: !Sub 'taskmanager-web-${AWS::AccountId}'
+      BucketName: !Sub 'taskmanager-frontend-${AWS::AccountId}'
       BucketEncryption:
         ServerSideEncryptionConfiguration:
           - ServerSideEncryptionByDefault:
@@ -31,29 +26,29 @@ Resources:
       VersioningConfiguration:
         Status: Enabled
 
-  # === CloudFront OAC (Origin Access Control) ===
-  CloudFrontOAC:
+  # === CloudFront OAC ===
+  CloudFrontOriginAccessControl:
     Type: AWS::CloudFront::OriginAccessControl
     Properties:
       OriginAccessControlConfig:
-        Name: !Sub 'OAC-${AWS::StackName}'
+        Name: !Sub '${AWS::StackName}-OAC'
         OriginAccessControlOriginType: s3
         SigningBehavior: always
         SigningProtocol: sigv4
 
-  # === S3 Bucket Policy (OAC アクセス) ===
-  BucketPolicy:
+  # === S3 Bucket Policy ===
+  FrontendBucketPolicy:
     Type: AWS::S3::BucketPolicy
     Properties:
-      Bucket: !Ref WebsiteBucket
-      PolicyText:
+      Bucket: !Ref FrontendBucket
+      PolicyDocument:
         Version: '2012-10-17'
         Statement:
           - Effect: Allow
             Principal:
               Service: cloudfront.amazonaws.com
             Action: 's3:GetObject'
-            Resource: !Sub '${WebsiteBucket.Arn}/*'
+            Resource: !Sub '${FrontendBucket.Arn}/*'
             Condition:
               StringEquals:
                 AWS:SourceArn: !Sub 'arn:aws:cloudfront::${AWS::AccountId}:distribution/${CloudFrontDistribution}'
@@ -67,8 +62,10 @@ Resources:
         DefaultRootObject: index.html
         Origins:
           - Id: S3Origin
-            DomainName: !GetAtt WebsiteBucket.RegionalDomainName
-            OriginAccessControlId: !GetAtt CloudFrontOAC.Id
+            DomainName: !GetAtt FrontendBucket.RegionalDomainName
+            S3OriginConfig:
+              OriginAccessIdentity: ''
+            OriginAccessControlId: !Ref CloudFrontOriginAccessControl
         DefaultCacheBehavior:
           AllowedMethods:
             - GET
@@ -77,7 +74,6 @@ Resources:
           Compress: true
           TargetOriginId: S3Origin
           ViewerProtocolPolicy: redirect-to-https
-        # SPA routing: 404/403 from S3 → return index.html with 200
         CustomErrorResponses:
           - ErrorCode: 404
             ResponseCode: 200
@@ -110,8 +106,6 @@ Resources:
               KeyType: HASH
           Projection:
             ProjectionType: ALL
-      StreamSpecification:
-        StreamViewType: NEW_AND_OLD_IMAGES
       PointInTimeRecoverySpecification:
         PointInTimeRecoveryEnabled: true
 
@@ -153,7 +147,6 @@ Resources:
               KeyType: RANGE
           Projection:
             ProjectionType: ALL
-        # Sparse GSI: only tasks with a parentId appear here (subtask lookup)
         - IndexName: ParentIdIdx
           KeySchema:
             - AttributeName: parentId
@@ -162,12 +155,9 @@ Resources:
               KeyType: RANGE
           Projection:
             ProjectionType: ALL
-      StreamSpecification:
-        StreamViewType: NEW_AND_OLD_IMAGES
       PointInTimeRecoverySpecification:
         PointInTimeRecoveryEnabled: true
 
-  # ── Workspace Members ─────────────────────────────────────────────────────
   WorkspaceMembersTable:
     Type: AWS::DynamoDB::Table
     Properties:
@@ -184,7 +174,6 @@ Resources:
         - AttributeName: userId
           KeyType: RANGE
       GlobalSecondaryIndexes:
-        # Query all workspaces a user belongs to
         - IndexName: UserMembershipIndex
           KeySchema:
             - AttributeName: userId
@@ -196,7 +185,6 @@ Resources:
       PointInTimeRecoverySpecification:
         PointInTimeRecoveryEnabled: true
 
-  # ── Categories ────────────────────────────────────────────────────────────
   CategoriesTable:
     Type: AWS::DynamoDB::Table
     Properties:
@@ -215,7 +203,6 @@ Resources:
       PointInTimeRecoverySpecification:
         PointInTimeRecoveryEnabled: true
 
-  # ── Tags ──────────────────────────────────────────────────────────────────
   TagsTable:
     Type: AWS::DynamoDB::Table
     Properties:
@@ -234,7 +221,6 @@ Resources:
       PointInTimeRecoverySpecification:
         PointInTimeRecoveryEnabled: true
 
-  # ── Task Assignees (M:M) ──────────────────────────────────────────────────
   TaskAssigneesTable:
     Type: AWS::DynamoDB::Table
     Properties:
@@ -253,7 +239,6 @@ Resources:
         - AttributeName: userId
           KeyType: RANGE
       GlobalSecondaryIndexes:
-        # Find all tasks assigned to a user within a workspace (for dashboard/filter)
         - IndexName: UserWorkspaceIdx
           KeySchema:
             - AttributeName: userId
@@ -265,7 +250,6 @@ Resources:
       PointInTimeRecoverySpecification:
         PointInTimeRecoveryEnabled: true
 
-  # ── Task Tags (M:M) ───────────────────────────────────────────────────────
   TaskTagsTable:
     Type: AWS::DynamoDB::Table
     Properties:
@@ -284,7 +268,6 @@ Resources:
       PointInTimeRecoverySpecification:
         PointInTimeRecoveryEnabled: true
 
-  # ── Comments ──────────────────────────────────────────────────────────────
   CommentsTable:
     Type: AWS::DynamoDB::Table
     Properties:
@@ -303,7 +286,6 @@ Resources:
       PointInTimeRecoverySpecification:
         PointInTimeRecoveryEnabled: true
 
-  # ── Notifications ─────────────────────────────────────────────────────────
   NotificationsTable:
     Type: AWS::DynamoDB::Table
     Properties:
@@ -319,27 +301,26 @@ Resources:
           KeyType: HASH
         - AttributeName: notificationId
           KeyType: RANGE
-      # TTL: auto-delete old notifications after 90 days
       TimeToLiveSpecification:
         AttributeName: ttl
         Enabled: true
       PointInTimeRecoverySpecification:
         PointInTimeRecoveryEnabled: true
 
-  # ── Discord Settings (one item per user) ──────────────────────────────────
   DiscordSettingsTable:
     Type: AWS::DynamoDB::Table
     Properties:
       TableName: !Sub 'TaskManager-DiscordSettings-${EnvironmentName}'
       BillingMode: PAY_PER_REQUEST
       AttributeDefinitions:
-        - AttributeName: userId
+        - AttributeName: workspaceId
           AttributeType: S
       KeySchema:
-        - AttributeName: userId
+        - AttributeName: workspaceId
           KeyType: HASH
       PointInTimeRecoverySpecification:
         PointInTimeRecoveryEnabled: true
+
   WorkspacesTable:
     Type: AWS::DynamoDB::Table
     Properties:
@@ -360,8 +341,6 @@ Resources:
               KeyType: HASH
           Projection:
             ProjectionType: ALL
-      StreamSpecification:
-        StreamViewType: NEW_AND_OLD_IMAGES
       PointInTimeRecoverySpecification:
         PointInTimeRecoveryEnabled: true
 
@@ -385,21 +364,39 @@ Resources:
               KeyType: HASH
           Projection:
             ProjectionType: ALL
-      StreamSpecification:
-        StreamViewType: NEW_AND_OLD_IMAGES
       PointInTimeRecoverySpecification:
         PointInTimeRecoveryEnabled: true
+
+  # === Networking (Public Subnet for ECS Fargate) ===
+  PublicSubnetA:
+    Type: AWS::EC2::Subnet
+    Properties:
+      VpcId: vpc-05ca5cc54aedbce82
+      CidrBlock: 21.0.4.0/24
+      AvailabilityZone: ap-northeast-1a
+      MapPublicIpOnLaunch: true
+      Tags:
+        - Key: Name
+          Value: !Sub 'TaskManager-Public-${EnvironmentName}'
+
+  PublicSubnetARouteTableAssoc:
+    Type: AWS::EC2::SubnetRouteTableAssociation
+    Properties:
+      SubnetId: !Ref PublicSubnetA
+      RouteTableId: rtb-0534f995449bb23af
+
+  # === Cognito ===
   CognitoUserPool:
     Type: AWS::Cognito::UserPool
     Properties:
       UserPoolName: !Sub 'TaskManager-${EnvironmentName}'
       Policies:
         PasswordPolicy:
-          MinimumLength: 12
-          RequireUppercase: true
-          RequireLowercase: true
-          RequireNumbers: true
-          RequireSymbols: true
+          MinimumLength: 8
+          RequireUppercase: false
+          RequireLowercase: false
+          RequireNumbers: false
+          RequireSymbols: false
       Schema:
         - Name: email
           AttributeDataType: String
@@ -418,221 +415,118 @@ Resources:
       ExplicitAuthFlows:
         - ALLOW_USER_PASSWORD_AUTH
         - ALLOW_REFRESH_TOKEN_AUTH
-      AllowedOAuthFlows:
-        - code
-      AllowedOAuthScopes:
-        - email
-        - openid
-        - profile
-      AllowedOAuthFlowsUserPoolClient: true
-      CallbackURLs:
-        - !Sub 'https://${DomainName}/auth/callback'
-      LogoutURLs:
-        - !Sub 'https://${DomainName}/'
-
-  # === IAM Role for Lambda ===
-  LambdaExecutionRole:
-    Type: AWS::IAM::Role
-    Properties:
-      AssumeRolePolicyDocument:
-        Version: '2012-10-17'
-        Statement:
-          - Effect: Allow
-            Principal:
-              Service: lambda.amazonaws.com
-            Action: 'sts:AssumeRole'
-      ManagedPolicyArns:
-        - arn:aws:iam::aws:policy/service-role/AWSLambdaBasicExecutionRole
-        - arn:aws:iam::aws:policy/AWSXRayDaemonWriteAccess
-      Policies:
-        - PolicyName: DynamoDBAccess
-          PolicyDocument:
-            Version: '2012-10-17'
-            Statement:
-              - Effect: Allow
-                Action:
-                  - 'dynamodb:GetItem'
-                  - 'dynamodb:PutItem'
-                  - 'dynamodb:UpdateItem'
-                  - 'dynamodb:Query'
-                Resource: !Sub 'arn:aws:dynamodb:${AWS::Region}:${AWS::AccountId}:table/TaskManager-*'
-
-  # === IAM User for GitHub Actions ===
-  GitHubActionsUser:
-    Type: AWS::IAM::User
-    Properties:
-      UserName: !Sub 'TaskManager-GitHubActions-${EnvironmentName}'
-      ManagedPolicyArns:
-        - arn:aws:iam::aws:policy/CloudWatchFullAccess
-
-  GitHubActionsPolicy:
-    Type: AWS::IAM::ManagedPolicy
-    Properties:
-      ManagedPolicyName: !Sub 'TaskManager-GitHubActionsPolicy-${EnvironmentName}'
-      PolicyDocument:
-        Version: '2012-10-17'
-        Statement:
-          - Effect: Allow
-            Action:
-              - 'cloudformation:*'
-              - 's3:*'
-              - 'lambda:*'
-              - 'apigateway:*'
-              - 'dynamodb:*'
-              - 'cognito-idp:*'
-              - 'cognito-identity:*'
-              - 'iam:PassRole'
-              - 'logs:*'
-              - 'ssm:GetParameter'
-              - 'ssm:PutParameter'
-            Resource: '*'
-          - Effect: Allow
-            Action:
-              - 'iam:GetRole'
-              - 'iam:CreateRole'
-              - 'iam:DeleteRole'
-              - 'iam:AttachRolePolicy'
-              - 'iam:DetachRolePolicy'
-              - 'iam:PutRolePolicy'
-              - 'iam:DeleteRolePolicy'
-              - 'iam:PassRole'
-            Resource:
-              - !Sub 'arn:aws:iam::${AWS::AccountId}:role/TaskManager-*'
-
-  GitHubActionsGroup:
-    Type: AWS::IAM::Group
-    Properties:
-      GroupName: !Sub 'TaskManager-GitHubActions-${EnvironmentName}'
-      ManagedPolicyArns:
-        - !Ref GitHubActionsPolicy
-
-  GitHubActionsUserPolicyAttachment:
-    Type: AWS::IAM::UserToGroupAddition
-    Properties:
-      Users:
-        - !Ref GitHubActionsUser
-      GroupName: !Ref GitHubActionsGroup
-
-  # === IAM Role for GitHub Actions (OIDC) ===
-  GitHubActionsRole:
-    Type: AWS::IAM::Role
-    Properties:
-      RoleName: !Sub 'TaskManager-GitHubActions-${EnvironmentName}'
-      AssumeRolePolicyDocument:
-        Version: '2012-10-17'
-        Statement:
-          - Effect: Allow
-            Principal:
-              Federated: arn:aws:iam::522814726651:oidc-provider/token.actions.githubusercontent.com
-            Action: 'sts:AssumeRoleWithWebIdentity'
-            Condition:
-              StringEquals:
-                token.actions.githubusercontent.com:aud: sts.amazonaws.com
-              StringLike:
-                token.actions.githubusercontent.com:sub: repo:ShoIwase/aws-taskmanager-personal:*
-      ManagedPolicyArns:
-        - !Ref GitHubActionsPolicy
-      MaxSessionDuration: 3600
 
 Outputs:
-  WebsiteBucket:
-    Description: S3 bucket for website
-    Value: !Ref WebsiteBucket
+  FrontendBucketName:
+    Description: Name of the Frontend S3 Bucket
+    Value: !Ref FrontendBucket
     Export:
-      Name: !Sub '${AWS::StackName}-WebsiteBucket'
+      Name: TaskManagerFrontendBucketName
 
   CloudFrontDomainName:
-    Description: CloudFront domain
+    Description: CloudFront domain name
     Value: !GetAtt CloudFrontDistribution.DomainName
     Export:
-      Name: !Sub '${AWS::StackName}-CloudFrontDomainName'
+      Name: TaskManagerCloudFrontDomainName
 
   CloudFrontDistributionId:
-    Description: CloudFront distribution ID
+    Description: ID of the CloudFront Distribution
     Value: !Ref CloudFrontDistribution
     Export:
-      Name: !Sub '${AWS::StackName}-CloudFrontDistributionId'
+      Name: TaskManagerCloudFrontDistributionId
 
   CognitoUserPoolId:
-    Description: Cognito User Pool ID
+    Description: ID of the Cognito User Pool
     Value: !Ref CognitoUserPool
     Export:
       Name: TaskManagerCognitoUserPoolId
 
   CognitoClientId:
-    Description: Cognito User Pool Client ID
+    Description: ID of the Cognito User Pool Client
     Value: !Ref CognitoUserPoolClient
     Export:
       Name: TaskManagerCognitoClientId
 
-  TasksTableName:
-    Description: Tasks DynamoDB Table Name
-    Value: !Ref TasksTable
-    Export:
-      Name: TasksTableName
-
   UsersTableName:
-    Description: Users DynamoDB Table Name
+    Description: Name of the Users DynamoDB table
     Value: !Ref UsersTable
     Export:
       Name: UsersTableName
 
+  TasksTableName:
+    Description: Name of the Tasks DynamoDB table
+    Value: !Ref TasksTable
+    Export:
+      Name: TasksTableName
+
   WorkspacesTableName:
-    Description: Workspaces DynamoDB Table Name
+    Description: Name of the Workspaces DynamoDB table
     Value: !Ref WorkspacesTable
     Export:
       Name: WorkspacesTableName
 
   ConnectionsTableName:
-    Description: Connections DynamoDB Table Name
+    Description: Name of the Connections DynamoDB table
     Value: !Ref ConnectionsTable
     Export:
       Name: ConnectionsTableName
 
   WorkspaceMembersTableName:
-    Description: Workspace Members DynamoDB Table Name
+    Description: Name of the WorkspaceMembers DynamoDB table
     Value: !Ref WorkspaceMembersTable
     Export:
       Name: WorkspaceMembersTableName
 
   CategoriesTableName:
-    Description: Categories DynamoDB Table Name
+    Description: Name of the Categories DynamoDB table
     Value: !Ref CategoriesTable
     Export:
       Name: CategoriesTableName
 
   TagsTableName:
-    Description: Tags DynamoDB Table Name
+    Description: Name of the Tags DynamoDB table
     Value: !Ref TagsTable
     Export:
       Name: TagsTableName
 
   TaskAssigneesTableName:
-    Description: Task Assignees DynamoDB Table Name
+    Description: Name of the TaskAssignees DynamoDB table
     Value: !Ref TaskAssigneesTable
     Export:
       Name: TaskAssigneesTableName
 
   TaskTagsTableName:
-    Description: Task Tags DynamoDB Table Name
+    Description: Name of the TaskTags DynamoDB table
     Value: !Ref TaskTagsTable
     Export:
       Name: TaskTagsTableName
 
   CommentsTableName:
-    Description: Comments DynamoDB Table Name
+    Description: Name of the Comments DynamoDB table
     Value: !Ref CommentsTable
     Export:
       Name: CommentsTableName
 
   NotificationsTableName:
-    Description: Notifications DynamoDB Table Name
+    Description: Name of the Notifications DynamoDB table
     Value: !Ref NotificationsTable
     Export:
       Name: NotificationsTableName
 
   DiscordSettingsTableName:
-    Description: Discord Settings DynamoDB Table Name
+    Description: Name of the DiscordSettings DynamoDB table
     Value: !Ref DiscordSettingsTable
     Export:
       Name: DiscordSettingsTableName
+
+  PublicSubnetA:
+    Description: Public Subnet A for ECS Fargate
+    Value: !Ref PublicSubnetA
+    Export:
+      Name: TaskManagerPublicSubnetA
+
+  VpcId:
+    Description: VPC ID
+    Value: vpc-05ca5cc54aedbce82
+    Export:
+      Name: TaskManagerVpcId

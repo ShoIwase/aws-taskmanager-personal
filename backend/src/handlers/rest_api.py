@@ -10,12 +10,14 @@ Security notes:
 - Input validation is done via Pydantic models in each route module.
 - DynamoDB operations use parameterised expressions (no injection risk).
 """
+import os
 from aws_lambda_powertools import Logger, Tracer
 from aws_lambda_powertools.event_handler import APIGatewayRestResolver
+from aws_lambda_powertools.event_handler.api_gateway import CORSConfig
 from aws_lambda_powertools.logging import correlation_paths
 from aws_lambda_powertools.utilities.typing import LambdaContext
 
-from handlers.routes import (
+from routes import (
     auth,
     workspaces,
     members,
@@ -29,7 +31,15 @@ from handlers.routes import (
 
 logger = Logger()
 tracer = Tracer()
-app    = APIGatewayRestResolver()
+
+_cf_domain = os.environ.get('CLOUDFRONT_DOMAIN', '')
+cors = CORSConfig(
+    allow_origin=f'https://{_cf_domain}' if _cf_domain else '*',
+    allow_headers=['Authorization', 'Content-Type'],
+    max_age=300,
+    allow_credentials=False,
+)
+app = APIGatewayRestResolver(cors=cors)
 
 app.include_router(auth.router)
 app.include_router(workspaces.router)

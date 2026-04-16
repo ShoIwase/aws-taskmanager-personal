@@ -3,9 +3,9 @@ import time
 from aws_lambda_powertools.event_handler.api_gateway import Router
 from pydantic import BaseModel, EmailStr, Field, ValidationError
 
-from handlers.common import (
+from common import (
     ok, err, tbl, cognito, get_user_id, new_id, now_ts,
-    USERS_TABLE, COGNITO_CLIENT_ID,
+    USERS_TABLE, COGNITO_CLIENT_ID, COGNITO_USER_POOL_ID,
 )
 
 router = Router()
@@ -49,15 +49,23 @@ def signup():
             ],
         )
     except cognito.exceptions.UsernameExistsException:
-        return err('Email already exists', 409)
-    except cognito.exceptions.InvalidPasswordException as e:
-        return err(str(e))
+        return err('このメールアドレスはすでに登録されています', 409)
+    except cognito.exceptions.InvalidPasswordException:
+        return err('パスワードは8文字以上で入力してください', 400)
     except Exception:
-        from handlers.common import logger
+        from common import logger
         logger.exception('signup error')
-        return err('Internal server error', 500)
+        return err('サーバーエラーが発生しました。しばらく待ってから再試行してください', 500)
 
     user_id = resp['UserSub']
+
+    # Auto-confirm: personal app, no email verification required
+    if not resp['UserConfirmed']:
+        cognito.admin_confirm_sign_up(
+            UserPoolId=COGNITO_USER_POOL_ID,
+            Username=body.email,
+        )
+
     tbl(USERS_TABLE).put_item(Item={
         'userId':      user_id,
         'email':       body.email,
@@ -71,7 +79,7 @@ def signup():
         'userId':                    user_id,
         'email':                     body.email,
         'displayName':               body.displayName,
-        'emailVerificationRequired': not resp['UserConfirmed'],
+        'emailVerificationRequired': False,
     }, status=201)
 
 
@@ -89,15 +97,15 @@ def login():
             AuthParameters={'USERNAME': body.email, 'PASSWORD': body.password},
         )
     except cognito.exceptions.NotAuthorizedException:
-        return err('Invalid email or password', 401)
+        return err('メールアドレスまたはパスワードが正しくありません', 401)
     except cognito.exceptions.UserNotConfirmedException:
-        return err('Email not verified', 403)
+        return err('メールアドレスが未確認です。届いた確認メールのリンクをクリックしてください', 403)
     except cognito.exceptions.UserNotFoundException:
-        return err('Invalid email or password', 401)
+        return err('メールアドレスまたはパスワードが正しくありません', 401)
     except Exception:
-        from handlers.common import logger
+        from common import logger
         logger.exception('login error')
-        return err('Internal server error', 500)
+        return err('サーバーエラーが発生しました。しばらく待ってから再試行してください', 500)
 
     auth = resp['AuthenticationResult']
 
@@ -140,11 +148,11 @@ def refresh():
             AuthParameters={'REFRESH_TOKEN': body.refreshToken},
         )
     except cognito.exceptions.NotAuthorizedException:
-        return err('Invalid or expired refresh token', 401)
+        return err('セッションの有効期限が切れました。再ログインしてください', 401)
     except Exception:
-        from handlers.common import logger
+        from common import logger
         logger.exception('refresh error')
-        return err('Internal server error', 500)
+        return err('サーバーエラーが発生しました。しばらく待ってから再試行してください', 500)
 
     auth = resp['AuthenticationResult']
     return ok({
@@ -185,9 +193,9 @@ def forgot_password():
     except cognito.exceptions.UserNotFoundException:
         pass  # Don't reveal whether the email exists
     except Exception:
-        from handlers.common import logger
+        from common import logger
         logger.exception('forgot-password error')
-        return err('Internal server error', 500)
+        return err('サーバーエラーが発生しました。しばらく待ってから再試行してください', 500)
 
     # Always return success to prevent user enumeration
     return ok({'message': 'If the email exists, a reset code has been sent.'})

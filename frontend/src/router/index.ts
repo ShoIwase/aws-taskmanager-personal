@@ -83,11 +83,12 @@ router.beforeEach(async (to) => {
   // ページ遷移ごとに前画面のエラーをリセット
   authStore.clearError()
 
+  if (!authStore.isLoggedIn) {
+    await authStore.restoreSession()
+  }
+
   if (!authStore.isLoggedIn && to.meta.requiresAuth) {
-    const restored = await authStore.restoreSession()
-    if (!restored) {
-      return { name: 'login', query: { redirect: to.fullPath } }
-    }
+    return { name: 'login', query: { redirect: to.fullPath } }
   }
 
   if (authStore.isLoggedIn && to.meta.public) {
