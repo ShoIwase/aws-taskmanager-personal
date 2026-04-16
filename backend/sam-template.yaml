@@ -37,6 +37,7 @@ Globals:
         COMMENTS_TABLE:           !ImportValue CommentsTableName
         NOTIFICATIONS_TABLE:      !ImportValue NotificationsTableName
         DISCORD_SETTINGS_TABLE:   !ImportValue DiscordSettingsTableName
+        CLOUDFRONT_DOMAIN:        !ImportValue TaskManagerCloudFrontDomainName
 
 Resources:
 
@@ -422,7 +423,6 @@ Resources:
       StageName: !Ref EnvironmentName
       DefaultRouteSettings:
         DataTraceEnabled: false
-        LoggingLevel: 'ERROR'
 
 Outputs:
   RestApiEndpoint:

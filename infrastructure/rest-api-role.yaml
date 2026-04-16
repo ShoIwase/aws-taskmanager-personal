@@ -49,6 +49,7 @@ Resources:
                 Action:
                   - cognito-idp:SignUp
                   - cognito-idp:ConfirmSignUp
+                  - cognito-idp:AdminConfirmSignUp
                   - cognito-idp:InitiateAuth
                   - cognito-idp:RespondToAuthChallenge
                   - cognito-idp:AdminGetUser

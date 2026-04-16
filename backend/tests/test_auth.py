@@ -62,8 +62,8 @@ def cognito_env():
         pool_id, client_id = _create_pool_and_client()
 
         # Patch the module-level constants that handlers/common.py captured at import
-        import handlers.common as common_mod
-        import handlers.routes.auth as auth_mod
+        import common as common_mod
+        import routes.auth as auth_mod
         common_mod.COGNITO_USER_POOL_ID = pool_id
         common_mod.COGNITO_CLIENT_ID    = client_id
         auth_mod.COGNITO_CLIENT_ID      = client_id

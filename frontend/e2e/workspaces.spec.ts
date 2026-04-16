@@ -24,10 +24,10 @@ async function stubAuth(page: import('@playwright/test').Page) {
 }
 
 async function visitWorkspaces(page: import('@playwright/test').Page, workspaces = [WS_OWNER, WS_MEMBER]) {
-  await page.route('**/workspaces', r => r.fulfill({
-    status: 200, contentType: 'application/json',
-    body: JSON.stringify({ workspaces }),
-  }))
+  await page.route('**/workspaces', r => {
+    if (r.request().resourceType() === 'document') { r.continue(); return }
+    r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ workspaces }) })
+  })
   await page.goto('/workspaces')
 }
 
@@ -86,6 +86,7 @@ test.describe('Workspace creation form', () => {
       createdBy: 'u1', role: 'owner', createdAt: 9999, updatedAt: 9999,
     }
     await page.route('**/workspaces', async (r) => {
+      if (r.request().resourceType() === 'document') { await r.continue(); return }
       if (r.request().method() === 'POST') {
         await r.fulfill({ status: 201, contentType: 'application/json', body: JSON.stringify(newWs) })
       } else {
@@ -118,6 +119,7 @@ test.describe('Workspace creation form', () => {
 
   test('shows error message when creation fails', async ({ page }) => {
     await page.route('**/workspaces', async (r) => {
+      if (r.request().resourceType() === 'document') { await r.continue(); return }
       if (r.request().method() === 'POST') {
         await r.fulfill({ status: 500, contentType: 'application/json', body: JSON.stringify({ error: 'Server error' }) })
       } else {
