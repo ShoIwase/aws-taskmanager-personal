@@ -5,7 +5,7 @@ from pydantic import BaseModel, Field, ValidationError, field_validator
 from typing import Optional, List
 
 from common import (
-    ok, err, tbl, get_user_id, require_membership, new_id, now_ts, broadcast,
+    ok, err, validation_err, tbl, get_user_id, require_membership, new_id, now_ts, broadcast,
     create_notification,
     TASKS_TABLE, WORKSPACE_MEMBERS_TABLE, TASK_ASSIGNEES_TABLE, TASK_TAGS_TABLE,
     CATEGORIES_TABLE, TAGS_TABLE, USERS_TABLE,
@@ -320,7 +320,7 @@ def create_task(ws_id: str):
     try:
         body = TaskCreate(**router.current_event.json_body)
     except ValidationError as e:
-        return err(str(e))
+        return validation_err(e)
 
     # Validate cross-workspace references
     if body.categoryId:
@@ -428,7 +428,7 @@ def update_task(ws_id: str, task_id: str):
     try:
         body = TaskUpdate(**router.current_event.json_body)
     except ValidationError as e:
-        return err(str(e))
+        return validation_err(e)
 
     # Validate cross-workspace references
     if body.categoryId:

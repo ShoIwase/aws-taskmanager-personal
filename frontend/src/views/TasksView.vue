@@ -3,6 +3,7 @@ import { ref, onMounted, computed, nextTick } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useTaskStore } from '@/stores/task'
 import { useWorkspaceStore } from '@/stores/workspace'
+import { useAuthStore } from '@/stores/auth'
 import { useWebSocket } from '@/composables/useWebSocket'
 import type { Task, TaskStatus, TaskPriority } from '@/api/types'
 
@@ -12,6 +13,7 @@ const wsId    = route.params.wsId as string
 
 const taskStore = useTaskStore()
 const wsStore   = useWorkspaceStore()
+const authStore = useAuthStore()
 const { connect, disconnect, connected } = useWebSocket(wsId)
 
 // ── Filters ────────────────────────────────────────────────────────────────────
@@ -19,6 +21,8 @@ const statusFilter   = ref<TaskStatus | ''>('')
 const priorityFilter = ref<TaskPriority | ''>('')
 const categoryFilter = ref('')
 const keyword        = ref('')
+const myTasksOnly    = ref(false)
+const sortOrder      = ref<'created_desc' | 'created_asc' | 'due_asc' | 'due_desc'>('created_desc')
 
 // ── Form state ─────────────────────────────────────────────────────────────────
 const showForm    = ref(false)
@@ -57,6 +61,10 @@ const filteredTasks = computed(() => {
   if (statusFilter.value)   tasks = tasks.filter(t => t.status === statusFilter.value)
   if (priorityFilter.value) tasks = tasks.filter(t => t.priority === priorityFilter.value)
   if (categoryFilter.value) tasks = tasks.filter(t => t.categoryId === categoryFilter.value)
+  if (myTasksOnly.value && authStore.user) {
+    const uid = authStore.user.userId
+    tasks = tasks.filter(t => (t.assignees ?? []).some(a => a.userId === uid))
+  }
   if (keyword.value.trim()) {
     const kw = keyword.value.trim().toLowerCase()
     tasks = tasks.filter(t =>
@@ -64,7 +72,15 @@ const filteredTasks = computed(() => {
       t.description?.toLowerCase().includes(kw),
     )
   }
-  return tasks
+  return [...tasks].sort((a, b) => {
+    switch (sortOrder.value) {
+      case 'created_asc':  return a.createdAt - b.createdAt
+      case 'due_asc':      return (a.dueDate ?? Infinity) - (b.dueDate ?? Infinity)
+      case 'due_desc':     return (b.dueDate ?? 0) - (a.dueDate ?? 0)
+      case 'created_desc':
+      default:             return b.createdAt - a.createdAt
+    }
+  })
 })
 
 const workspaceName = computed(() => wsStore.current?.name ?? 'ワークスペース')
@@ -207,6 +223,16 @@ function categoryName(catId: string | undefined) {
           {{ c.name }}
         </option>
       </select>
+      <select v-model="sortOrder" class="filter-select">
+        <option value="created_desc">作成日 新しい順</option>
+        <option value="created_asc">作成日 古い順</option>
+        <option value="due_asc">期限 近い順</option>
+        <option value="due_desc">期限 遠い順</option>
+      </select>
+      <label class="my-tasks-check">
+        <input v-model="myTasksOnly" type="checkbox" />
+        自分のタスク
+      </label>
     </div>
 
     <!-- Task form modal -->
@@ -415,6 +441,15 @@ function categoryName(catId: string | undefined) {
   background: var(--color-background-soft);
   color: var(--color-text);
   font-size: 0.85rem;
+}
+.my-tasks-check {
+  display: flex;
+  align-items: center;
+  gap: 0.35rem;
+  font-size: 0.85rem;
+  color: var(--color-text);
+  cursor: pointer;
+  white-space: nowrap;
 }
 
 .task-list { list-style: none; padding: 0; margin: 0; display: flex; flex-direction: column; gap: 0.75rem; }

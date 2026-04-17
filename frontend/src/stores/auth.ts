@@ -1,6 +1,7 @@
 import { ref, computed } from 'vue'
 import { defineStore } from 'pinia'
 import { auth as authApi, setTokens, clearTokens, hasRefreshToken, getAccessToken } from '@/api/client'
+import type { ChangePasswordRequest } from '@/api/types'
 import type { UserProfile } from '@/api/types'
 
 export const useAuthStore = defineStore('auth', () => {
@@ -66,10 +67,39 @@ export const useAuthStore = defineStore('auth', () => {
     clearTokens()
   }
 
+  async function updateProfile(displayName: string, timezone: string): Promise<void> {
+    loading.value = true
+    error.value   = null
+    try {
+      await authApi.updateProfile({ displayName, timezone })
+      if (user.value) {
+        user.value = { ...user.value, displayName, timezone }
+      }
+    } catch (e: unknown) {
+      error.value = e instanceof Error ? e.message : '更新に失敗しました'
+      throw e
+    } finally {
+      loading.value = false
+    }
+  }
+
+  async function changePassword(req: ChangePasswordRequest): Promise<void> {
+    loading.value = true
+    error.value   = null
+    try {
+      await authApi.changePassword(req)
+    } catch (e: unknown) {
+      error.value = e instanceof Error ? e.message : 'パスワード変更に失敗しました'
+      throw e
+    } finally {
+      loading.value = false
+    }
+  }
+
   /** 画面遷移時に前の画面のエラーをリセット */
   function clearError(): void {
     error.value = null
   }
 
-  return { user, loading, error, isLoggedIn, login, signup, logout, restoreSession, clearError }
+  return { user, loading, error, isLoggedIn, login, signup, logout, restoreSession, clearError, updateProfile, changePassword }
 })

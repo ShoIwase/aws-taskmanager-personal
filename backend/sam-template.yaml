@@ -62,6 +62,11 @@ Resources:
           CognitoAuthorizer:
             UserPoolArn: !Sub 'arn:aws:cognito-idp:${AWS::Region}:${AWS::AccountId}:userpool/${CognitoUserPoolId}'
         AddDefaultAuthorizerToCorsPreflight: false
+      MethodSettings:
+        - ResourcePath: '/*'
+          HttpMethod: '*'
+          ThrottlingBurstLimit: 50   # max concurrent requests
+          ThrottlingRateLimit: 20    # sustained requests/sec per stage
 
   # =========================================================
   # Lambda: REST API Handler
@@ -122,6 +127,20 @@ Resources:
             RestApiId: !Ref TaskManagerApi
             Path: /auth/me
             Method: GET
+
+        UpdateAuthMe:
+          Type: Api
+          Properties:
+            RestApiId: !Ref TaskManagerApi
+            Path: /auth/me
+            Method: PUT
+
+        ChangePassword:
+          Type: Api
+          Properties:
+            RestApiId: !Ref TaskManagerApi
+            Path: /auth/change-password
+            Method: POST
 
         # ── Dashboard ──────────────────────────────────────
         GetDashboard:
@@ -334,19 +353,33 @@ Resources:
             Path: /notifications
             Method: PATCH
 
-        # ── Settings ───────────────────────────────────────
+        # ── Discord Settings ────────────────────────────────
         GetDiscordSettings:
           Type: Api
           Properties:
             RestApiId: !Ref TaskManagerApi
-            Path: /settings/discord
+            Path: /workspaces/{wsId}/settings/discord
             Method: GET
 
         SaveDiscordSettings:
           Type: Api
           Properties:
             RestApiId: !Ref TaskManagerApi
-            Path: /settings/discord
+            Path: /workspaces/{wsId}/settings/discord
+            Method: PUT
+
+        DeleteDiscordSettings:
+          Type: Api
+          Properties:
+            RestApiId: !Ref TaskManagerApi
+            Path: /workspaces/{wsId}/settings/discord
+            Method: DELETE
+
+        TestDiscordSettings:
+          Type: Api
+          Properties:
+            RestApiId: !Ref TaskManagerApi
+            Path: /workspaces/{wsId}/settings/discord/test
             Method: POST
 
   # =========================================================
@@ -422,7 +455,9 @@ Resources:
       DeploymentId: !Ref WebSocketDeployment
       StageName: !Ref EnvironmentName
       DefaultRouteSettings:
-        DataTraceEnabled: false
+        DataTraceEnabled: false       # do not log request/response bodies (token is in query string)
+        ThrottlingBurstLimit: 50
+        ThrottlingRateLimit: 10
 
 Outputs:
   RestApiEndpoint:
