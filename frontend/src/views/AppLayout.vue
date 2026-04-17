@@ -217,6 +217,8 @@ function logout() {
 
 /* ── Mobile breakpoint ── */
 @media (max-width: 767px) {
+  .app-shell { display: block; }
+
   .mobile-header { display: flex; }
 
   .overlay { display: block; }
@@ -225,6 +227,7 @@ function logout() {
     position: fixed;
     top: 0; left: 0;
     height: 100%;
+    width: 220px;
     z-index: 300;
     transform: translateX(-100%);
     transition: transform 0.25s ease;
@@ -233,8 +236,9 @@ function logout() {
   .sidebar.open { transform: translateX(0); }
 
   .main-content {
+    width: 100%;
     padding: 1rem;
-    padding-top: calc(52px + 1rem); /* below mobile header */
+    padding-top: calc(52px + 1rem);
   }
 }
 </style>
