@@ -4,7 +4,7 @@ from aws_lambda_powertools.event_handler.api_gateway import Router
 from pydantic import BaseModel, Field, ValidationError
 
 from common import (
-    ok, err, tbl, get_user_id, require_membership, new_id, now_ts, broadcast,
+    ok, err, validation_err, tbl, get_user_id, require_membership, new_id, now_ts, broadcast,
     WORKSPACES_TABLE, WORKSPACE_MEMBERS_TABLE, TASKS_TABLE, TASK_ASSIGNEES_TABLE,
     NOTIFICATIONS_TABLE,
 )
@@ -126,7 +126,7 @@ def create_workspace():
     try:
         body = WorkspaceCreate(**router.current_event.json_body)
     except ValidationError as e:
-        return err(str(e))
+        return validation_err(e)
 
     ws_id = new_id()
     now   = now_ts()
@@ -184,7 +184,7 @@ def update_workspace(ws_id: str):
     try:
         body = WorkspaceUpdate(**router.current_event.json_body)
     except ValidationError as e:
-        return err(str(e))
+        return validation_err(e)
 
     expr      = 'SET updatedAt = :ts'
     vals      = {':ts': now_ts()}

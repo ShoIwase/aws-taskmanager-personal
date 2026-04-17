@@ -73,6 +73,16 @@ function logout() {
             <span v-if="notifStore.unreadCount > 0" class="badge">{{ notifStore.unreadCount }}</span>
           </router-link>
         </li>
+        <li>
+          <router-link to="/settings" class="nav-link" active-class="active" @click="closeMenu">
+            👤 プロフィール
+          </router-link>
+        </li>
+        <li>
+          <router-link to="/help" class="nav-link" active-class="active" @click="closeMenu">
+            ❓ ヘルプ
+          </router-link>
+        </li>
       </ul>
 
       <div class="sidebar-bottom">

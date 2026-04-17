@@ -3,7 +3,7 @@ import boto3
 from aws_lambda_powertools.event_handler.api_gateway import Router
 from pydantic import BaseModel, Field, ValidationError
 
-from common import ok, err, tbl, get_user_id, NOTIFICATIONS_TABLE
+from common import ok, err, validation_err, tbl, get_user_id, NOTIFICATIONS_TABLE
 
 router = Router()
 
@@ -64,7 +64,7 @@ def mark_notifications_read():
     try:
         body = MarkReadReq(**body_raw)
     except ValidationError as e:
-        return err(str(e))
+        return validation_err(e)
 
     updated = 0
     for nid in body.notificationIds:

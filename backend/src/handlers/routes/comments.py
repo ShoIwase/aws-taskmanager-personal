@@ -4,7 +4,7 @@ from aws_lambda_powertools.event_handler.api_gateway import Router
 from pydantic import BaseModel, Field, ValidationError
 
 from common import (
-    ok, err, tbl, get_user_id, require_membership, new_id, now_ts,
+    ok, err, validation_err, tbl, get_user_id, require_membership, new_id, now_ts,
     broadcast, COMMENTS_TABLE, TASKS_TABLE,
 )
 
@@ -64,7 +64,7 @@ def create_comment(ws_id: str, task_id: str):
     try:
         body = CommentBody(**router.current_event.json_body)
     except ValidationError as e:
-        return err(str(e))
+        return validation_err(e)
 
     item = {
         'taskId':      task_id,
@@ -100,7 +100,7 @@ def update_comment(ws_id: str, task_id: str, comment_id: str):
     try:
         body = CommentBody(**router.current_event.json_body)
     except ValidationError as e:
-        return err(str(e))
+        return validation_err(e)
 
     # Verify the comment exists and belongs to the task
     existing = tbl(COMMENTS_TABLE).get_item(
