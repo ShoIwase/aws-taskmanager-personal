@@ -1,12 +1,11 @@
 """Category CRUD (per workspace)."""
 import re
-import boto3
 from aws_lambda_powertools.event_handler.api_gateway import Router
 from pydantic import BaseModel, Field, field_validator, ValidationError
 
 from common import (
     ok, err, validation_err, tbl, get_user_id, require_membership, new_id, now_ts,
-    CATEGORIES_TABLE,
+    Key, CATEGORIES_TABLE,
 )
 
 router = Router()
@@ -38,7 +37,7 @@ def list_categories(ws_id: str):
         return err(str(e), 403)
 
     items = tbl(CATEGORIES_TABLE).query(
-        KeyConditionExpression=boto3.dynamodb.conditions.Key('workspaceId').eq(ws_id),
+        KeyConditionExpression=Key('workspaceId').eq(ws_id),
     ).get('Items', [])
     return ok({'categories': items})
 

@@ -1,10 +1,10 @@
 """Workspace CRUD + dashboard."""
-import boto3
 from aws_lambda_powertools.event_handler.api_gateway import Router
 from pydantic import BaseModel, Field, ValidationError
 
 from common import (
     ok, err, validation_err, tbl, get_user_id, require_membership, new_id, now_ts, broadcast,
+    Key, Attr, dynamodb,
     WORKSPACES_TABLE, WORKSPACE_MEMBERS_TABLE, TASKS_TABLE, TASK_ASSIGNEES_TABLE,
     NOTIFICATIONS_TABLE,
 )
@@ -34,14 +34,14 @@ def get_dashboard():
     # All workspaces the user belongs to
     ws_memberships = tbl(WORKSPACE_MEMBERS_TABLE).query(
         IndexName='UserMembershipIndex',
-        KeyConditionExpression=boto3.dynamodb.conditions.Key('userId').eq(user_id),
+        KeyConditionExpression=Key('userId').eq(user_id),
     ).get('Items', [])
     workspace_ids = [m['workspaceId'] for m in ws_memberships]
 
     # Tasks assigned to the user across all workspaces
     assigned_items = tbl(TASK_ASSIGNEES_TABLE).query(
         IndexName='UserWorkspaceIdx',
-        KeyConditionExpression=boto3.dynamodb.conditions.Key('userId').eq(user_id),
+        KeyConditionExpression=Key('userId').eq(user_id),
     ).get('Items', [])
 
     # Batch-get the tasks (max 100 per call; enough for dashboard)
@@ -55,10 +55,9 @@ def get_dashboard():
                     if t.get('status') not in ('done', 'cancelled')][:10]
 
     # Unread notifications count
-    import boto3 as b3
     notif_resp = tbl(NOTIFICATIONS_TABLE).query(
-        KeyConditionExpression=b3.dynamodb.conditions.Key('userId').eq(user_id),
-        FilterExpression=b3.dynamodb.conditions.Attr('isRead').eq(False),
+        KeyConditionExpression=Key('userId').eq(user_id),
+        FilterExpression=Attr('isRead').eq(False),
         Select='COUNT',
     )
     unread_count = notif_resp.get('Count', 0)
@@ -83,9 +82,7 @@ def get_dashboard():
 def dynamodb_batch_get(table_name: str, keys: list[dict]) -> list[dict]:
     if not keys:
         return []
-    import boto3 as b3
-    ddb = b3.resource('dynamodb')
-    resp = ddb.batch_get_item(RequestItems={table_name: {'Keys': keys}})
+    resp = dynamodb.batch_get_item(RequestItems={table_name: {'Keys': keys}})
     return resp.get('Responses', {}).get(table_name, [])
 
 
@@ -100,7 +97,7 @@ def list_workspaces():
 
     memberships = tbl(WORKSPACE_MEMBERS_TABLE).query(
         IndexName='UserMembershipIndex',
-        KeyConditionExpression=boto3.dynamodb.conditions.Key('userId').eq(user_id),
+        KeyConditionExpression=Key('userId').eq(user_id),
     ).get('Items', [])
 
     if not memberships:

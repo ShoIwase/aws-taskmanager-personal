@@ -1,5 +1,4 @@
 """Task CRUD with full feature parity: subtasks, assignees, tags, filtering, paging."""
-import boto3
 from aws_lambda_powertools.event_handler.api_gateway import Router
 from pydantic import BaseModel, Field, ValidationError, field_validator
 from typing import Optional, List
@@ -7,8 +6,9 @@ from typing import Optional, List
 from common import (
     ok, err, validation_err, tbl, get_user_id, require_membership, new_id, now_ts, broadcast,
     create_notification,
+    Key, dynamodb,
     TASKS_TABLE, WORKSPACE_MEMBERS_TABLE, TASK_ASSIGNEES_TABLE, TASK_TAGS_TABLE,
-    CATEGORIES_TABLE, TAGS_TABLE, USERS_TABLE,
+    CATEGORIES_TABLE, TAGS_TABLE, USERS_TABLE, COMMENTS_TABLE,
 )
 
 router = Router()
@@ -76,13 +76,12 @@ class TaskUpdate(BaseModel):
 
 def _get_task_assignees(task_id: str) -> list[dict]:
     items = tbl(TASK_ASSIGNEES_TABLE).query(
-        KeyConditionExpression=boto3.dynamodb.conditions.Key('taskId').eq(task_id),
+        KeyConditionExpression=Key('taskId').eq(task_id),
     ).get('Items', [])
     if not items:
         return []
-    import boto3 as b3
     keys = [{'userId': i['userId']} for i in items]
-    profiles = b3.resource('dynamodb').batch_get_item(
+    profiles = dynamodb.batch_get_item(
         RequestItems={USERS_TABLE: {'Keys': keys}}
     ).get('Responses', {}).get(USERS_TABLE, [])
     profile_map = {p['userId']: p for p in profiles}
@@ -100,7 +99,7 @@ def _get_task_assignees(task_id: str) -> list[dict]:
 
 def _get_task_tags(task_id: str) -> list[dict]:
     items = tbl(TASK_TAGS_TABLE).query(
-        KeyConditionExpression=boto3.dynamodb.conditions.Key('taskId').eq(task_id),
+        KeyConditionExpression=Key('taskId').eq(task_id),
     ).get('Items', [])
     return items  # already has tagId, name, color (denormalized at write time)
 
@@ -123,7 +122,7 @@ def _set_assignees(ws_id: str, task_id: str, assignee_ids: list[str], now: int):
     valid_ids = _validate_assignees(ws_id, assignee_ids)
     # Delete existing
     existing = tbl(TASK_ASSIGNEES_TABLE).query(
-        KeyConditionExpression=boto3.dynamodb.conditions.Key('taskId').eq(task_id),
+        KeyConditionExpression=Key('taskId').eq(task_id),
     ).get('Items', [])
     with tbl(TASK_ASSIGNEES_TABLE).batch_writer() as bw:
         for item in existing:
@@ -143,7 +142,7 @@ def _set_assignees(ws_id: str, task_id: str, assignee_ids: list[str], now: int):
 def _set_tags(ws_id: str, task_id: str, tag_ids: list[str]):
     """Replace all tags for a task (denormalize name+color at write time)."""
     existing = tbl(TASK_TAGS_TABLE).query(
-        KeyConditionExpression=boto3.dynamodb.conditions.Key('taskId').eq(task_id),
+        KeyConditionExpression=Key('taskId').eq(task_id),
     ).get('Items', [])
     with tbl(TASK_TAGS_TABLE).batch_writer() as bw:
         for item in existing:
@@ -153,9 +152,8 @@ def _set_tags(ws_id: str, task_id: str, tag_ids: list[str]):
         return
 
     # Batch-get tag details for denormalization
-    import boto3 as b3
     keys = [{'workspaceId': ws_id, 'tagId': tid} for tid in tag_ids]
-    tags = b3.resource('dynamodb').batch_get_item(
+    tags = dynamodb.batch_get_item(
         RequestItems={TAGS_TABLE: {'Keys': keys}}
     ).get('Responses', {}).get(TAGS_TABLE, [])
     tag_map = {t['tagId']: t for t in tags}
@@ -173,14 +171,13 @@ def _set_tags(ws_id: str, task_id: str, tag_ids: list[str]):
 
 def _delete_related(task_id: str) -> None:
     """Delete task_assignees, task_tags, and comments associated with a task."""
-    from common import COMMENTS_TABLE
     for table_name, pk_name in [
         (TASK_ASSIGNEES_TABLE, 'userId'),
         (TASK_TAGS_TABLE,      'tagId'),
         (COMMENTS_TABLE,       'commentId'),
     ]:
         items = tbl(table_name).query(
-            KeyConditionExpression=boto3.dynamodb.conditions.Key('taskId').eq(task_id),
+            KeyConditionExpression=Key('taskId').eq(task_id),
         ).get('Items', [])
         if items:
             with tbl(table_name).batch_writer() as bw:
@@ -236,8 +233,8 @@ def list_tasks(ws_id: str):
         assigned_items = tbl(TASK_ASSIGNEES_TABLE).query(
             IndexName='UserWorkspaceIdx',
             KeyConditionExpression=(
-                boto3.dynamodb.conditions.Key('userId').eq(filter_uid)
-                & boto3.dynamodb.conditions.Key('workspaceId').eq(ws_id)
+                Key('userId').eq(filter_uid)
+                & Key('workspaceId').eq(ws_id)
             ),
         ).get('Items', [])
         assigned_task_ids = {i['taskId'] for i in assigned_items}
@@ -248,12 +245,12 @@ def list_tasks(ws_id: str):
     if parent_id:
         items = tbl(TASKS_TABLE).query(
             IndexName='ParentIdIdx',
-            KeyConditionExpression=boto3.dynamodb.conditions.Key('parentId').eq(parent_id),
+            KeyConditionExpression=Key('parentId').eq(parent_id),
         ).get('Items', [])
     else:
         # Base query: all tasks for workspace (top-level only if no parentId filter)
         items = tbl(TASKS_TABLE).query(
-            KeyConditionExpression=boto3.dynamodb.conditions.Key('workspaceId').eq(ws_id),
+            KeyConditionExpression=Key('workspaceId').eq(ws_id),
         ).get('Items', [])
         # Exclude subtasks from default list
         if not parent_id and not qs.get('includeSubtasks'):
@@ -403,7 +400,7 @@ def get_task(ws_id: str, task_id: str):
     # Subtasks
     subtasks = tbl(TASKS_TABLE).query(
         IndexName='ParentIdIdx',
-        KeyConditionExpression=boto3.dynamodb.conditions.Key('parentId').eq(task_id),
+        KeyConditionExpression=Key('parentId').eq(task_id),
     ).get('Items', [])
 
     enriched = _enrich_task(item)
@@ -481,7 +478,7 @@ def update_task(ws_id: str, task_id: str):
     if body.assigneeIds is not None:
         # Find new assignees for notification
         existing = {i['userId'] for i in tbl(TASK_ASSIGNEES_TABLE).query(
-            KeyConditionExpression=boto3.dynamodb.conditions.Key('taskId').eq(task_id),
+            KeyConditionExpression=Key('taskId').eq(task_id),
         ).get('Items', [])}
         valid_new = _set_assignees(ws_id, task_id, body.assigneeIds, now)
         new_assignees = set(valid_new) - existing

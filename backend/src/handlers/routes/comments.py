@@ -1,11 +1,10 @@
 """Comment CRUD for tasks (per workspace)."""
-import boto3
 from aws_lambda_powertools.event_handler.api_gateway import Router
 from pydantic import BaseModel, Field, ValidationError
 
 from common import (
     ok, err, validation_err, tbl, get_user_id, require_membership, new_id, now_ts,
-    broadcast, COMMENTS_TABLE, TASKS_TABLE,
+    broadcast, Key, COMMENTS_TABLE, TASKS_TABLE,
 )
 
 router = Router()
@@ -37,7 +36,7 @@ def list_comments(ws_id: str, task_id: str):
         return err('Task not found', 404)
 
     items = tbl(COMMENTS_TABLE).query(
-        KeyConditionExpression=boto3.dynamodb.conditions.Key('taskId').eq(task_id),
+        KeyConditionExpression=Key('taskId').eq(task_id),
     ).get('Items', [])
 
     # Sort by createdAt ascending

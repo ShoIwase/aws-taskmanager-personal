@@ -16,7 +16,7 @@ Globals:
   Function:
     Runtime: python3.12
     Timeout: 30
-    MemorySize: 512
+    MemorySize: 1769
     Architectures:
       - x86_64
     Tracing: Active
