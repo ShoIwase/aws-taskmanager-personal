@@ -137,7 +137,6 @@ jobs:
             --use-container
           sam deploy \
             --region ap-northeast-1 \
-            --template-file sam-template.yaml \
             --stack-name TaskManager-Backend \
             --capabilities CAPABILITY_IAM CAPABILITY_NAMED_IAM \
             --resolve-s3 \
