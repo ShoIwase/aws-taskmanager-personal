@@ -1,9 +1,8 @@
 """Notification list + mark-read for the authenticated user."""
-import boto3
 from aws_lambda_powertools.event_handler.api_gateway import Router
 from pydantic import BaseModel, Field, ValidationError
 
-from common import ok, err, validation_err, tbl, get_user_id, NOTIFICATIONS_TABLE
+from common import ok, err, validation_err, tbl, get_user_id, Key, Attr, NOTIFICATIONS_TABLE
 
 router = Router()
 
@@ -27,7 +26,7 @@ def list_notifications():
         limit = 50
 
     items = tbl(NOTIFICATIONS_TABLE).query(
-        KeyConditionExpression=boto3.dynamodb.conditions.Key('userId').eq(user_id),
+        KeyConditionExpression=Key('userId').eq(user_id),
         ScanIndexForward=False,   # newest first (sort key is createdAt)
         Limit=limit,
     ).get('Items', [])
@@ -49,8 +48,8 @@ def mark_notifications_read():
     if body_raw.get('all'):
         # Query all unread and batch-update
         unread = tbl(NOTIFICATIONS_TABLE).query(
-            KeyConditionExpression=boto3.dynamodb.conditions.Key('userId').eq(user_id),
-            FilterExpression=boto3.dynamodb.conditions.Attr('isRead').eq(False),
+            KeyConditionExpression=Key('userId').eq(user_id),
+            FilterExpression=Attr('isRead').eq(False),
         ).get('Items', [])
 
         table = tbl(NOTIFICATIONS_TABLE)
