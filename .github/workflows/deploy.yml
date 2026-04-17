@@ -132,6 +132,9 @@ jobs:
       - name: Deploy Backend with SAM
         run: |
           cd backend
+          sam build \
+            --template-file sam-template.yaml \
+            --use-container
           sam deploy \
             --region ap-northeast-1 \
             --template-file sam-template.yaml \
