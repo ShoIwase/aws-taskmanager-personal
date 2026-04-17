@@ -5,6 +5,16 @@ import { useWorkspaceStore } from '@/stores/workspace'
 import { discordSettings as discordApi } from '@/api/client'
 import type { DiscordSettings, Category, Tag } from '@/api/types'
 
+const DISCORD_EVENTS = [
+  { key: 'task_assigned',      label: 'タスクが割り当てられた' },
+  { key: 'task_status_changed', label: 'ステータスが変更された' },
+  { key: 'task_reminder',      label: 'タスクのリマインダー' },
+  { key: 'task_due_soon',      label: '期限が近い（1日前）' },
+  { key: 'task_overdue',       label: '期限超過' },
+  { key: 'comment_added',      label: 'コメントが追加された' },
+  { key: 'workspace_invited',  label: 'ワークスペースに招待された' },
+] as const
+
 const route  = useRoute()
 const router = useRouter()
 const wsId   = route.params.wsId as string
@@ -17,11 +27,14 @@ const wsSaving = ref(false)
 const wsError  = ref('')
 
 // ── Discord ────────────────────────────────────────────────────────────────────
-const discord       = ref<DiscordSettings | null>(null)
-const discordUrl    = ref('')
+const discord        = ref<DiscordSettings | null>(null)
+const discordUrl     = ref('')
 const discordEnabled = ref(true)
-const discordSaving = ref(false)
-const discordError  = ref('')
+const discordEvents  = ref<string[]>([])
+const discordSaving  = ref(false)
+const discordError   = ref('')
+const discordMsg     = ref('')
+const discordTesting = ref(false)
 
 // ── Category form ──────────────────────────────────────────────────────────────
 const catName  = ref('')
@@ -46,9 +59,10 @@ onMounted(async () => {
   ])
 
   try {
-    discord.value    = await discordApi.get(wsId)
+    discord.value        = await discordApi.get(wsId)
     discordUrl.value     = discord.value.webhookUrl ?? ''
     discordEnabled.value = discord.value.enabled
+    discordEvents.value  = discord.value.events ?? []
   } catch { /* admin only */ }
 })
 
@@ -69,15 +83,41 @@ async function saveWorkspace() {
 async function saveDiscord() {
   discordSaving.value = true
   discordError.value  = ''
+  discordMsg.value    = ''
   try {
     await discordApi.update(wsId, {
       webhookUrl: discordUrl.value.trim() || null,
       enabled:    discordEnabled.value,
+      events:     discordEvents.value,
     })
+    discordMsg.value = '保存しました'
   } catch (e: unknown) {
     discordError.value = e instanceof Error ? e.message : '保存に失敗しました'
   } finally {
     discordSaving.value = false
+  }
+}
+
+function toggleDiscordEvent(key: string) {
+  const idx = discordEvents.value.indexOf(key)
+  if (idx >= 0) {
+    discordEvents.value.splice(idx, 1)
+  } else {
+    discordEvents.value.push(key)
+  }
+}
+
+async function testDiscord() {
+  discordTesting.value = true
+  discordError.value   = ''
+  discordMsg.value     = ''
+  try {
+    const res = await discordApi.test(wsId)
+    discordMsg.value = res.message
+  } catch (e: unknown) {
+    discordError.value = e instanceof Error ? e.message : '送信に失敗しました'
+  } finally {
+    discordTesting.value = false
   }
 }
 
@@ -190,10 +230,34 @@ async function deleteTag(tag: Tag) {
         <input v-model="discordEnabled" type="checkbox" />
         通知を有効にする
       </label>
+      <div class="field">
+        <label>通知するイベント</label>
+        <div class="event-checks">
+          <label
+            v-for="ev in DISCORD_EVENTS"
+            :key="ev.key"
+            class="checkbox-row"
+          >
+            <input
+              type="checkbox"
+              :value="ev.key"
+              :checked="discordEvents.includes(ev.key)"
+              @change="toggleDiscordEvent(ev.key)"
+            />
+            {{ ev.label }}
+          </label>
+        </div>
+      </div>
       <p v-if="discordError" class="error-msg">{{ discordError }}</p>
-      <button class="btn-primary" :disabled="discordSaving" @click="saveDiscord">
-        {{ discordSaving ? '保存中…' : '保存' }}
-      </button>
+      <p v-if="discordMsg" class="success-msg">{{ discordMsg }}</p>
+      <div class="discord-actions">
+        <button class="btn-primary" :disabled="discordSaving" @click="saveDiscord">
+          {{ discordSaving ? '保存中…' : '保存' }}
+        </button>
+        <button class="btn-ghost" :disabled="discordTesting || !discordUrl" @click="testDiscord">
+          {{ discordTesting ? '送信中…' : 'テスト送信' }}
+        </button>
+      </div>
     </section>
   </div>
 </template>
@@ -263,6 +327,9 @@ async function deleteTag(tag: Tag) {
 .color-picker { width: 36px; height: 32px; padding: 0; border: 1px solid var(--color-border); border-radius: 4px; cursor: pointer; }
 
 .checkbox-row { display: flex; align-items: center; gap: 0.5rem; font-size: 0.875rem; cursor: pointer; }
+.event-checks { display: flex; flex-direction: column; gap: 0.4rem; padding-left: 0.25rem; }
+.discord-actions { display: flex; gap: 0.5rem; flex-wrap: wrap; }
+.success-msg { color: #4caf50; font-size: 0.8rem; margin: 0; }
 
 .error-msg { color: #e05252; font-size: 0.8rem; margin: 0; }
 
@@ -280,4 +347,16 @@ async function deleteTag(tag: Tag) {
 .btn-primary:hover:not(:disabled) { background: #3a68e0; }
 .btn-primary:disabled { opacity: 0.5; cursor: not-allowed; }
 .btn-primary.small { padding: 0.35rem 0.65rem; font-size: 0.8rem; }
+.btn-ghost {
+  padding: 0.45rem 0.9rem;
+  background: transparent;
+  color: var(--color-text);
+  border: 1px solid var(--color-border);
+  border-radius: 4px;
+  font-size: 0.85rem;
+  cursor: pointer;
+  align-self: flex-start;
+}
+.btn-ghost:hover:not(:disabled) { background: var(--color-background-mute); }
+.btn-ghost:disabled { opacity: 0.5; cursor: not-allowed; }
 </style>

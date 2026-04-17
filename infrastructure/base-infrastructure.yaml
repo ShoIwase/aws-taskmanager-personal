@@ -53,6 +53,41 @@ Resources:
               StringEquals:
                 AWS:SourceArn: !Sub 'arn:aws:cloudfront::${AWS::AccountId}:distribution/${CloudFrontDistribution}'
 
+  # === CloudFront Response Headers Policy ===
+  SecurityHeadersPolicy:
+    Type: AWS::CloudFront::ResponseHeadersPolicy
+    Properties:
+      ResponseHeadersPolicyConfig:
+        Name: !Sub 'TaskManager-SecurityHeaders-${EnvironmentName}'
+        SecurityHeadersConfig:
+          StrictTransportSecurity:
+            AccessControlMaxAgeSec: 63072000  # 2 years
+            IncludeSubdomains: true
+            Preload: true
+            Override: true
+          ContentTypeOptions:
+            Override: true                    # X-Content-Type-Options: nosniff
+          FrameOptions:
+            FrameOption: DENY
+            Override: true                    # X-Frame-Options: DENY
+          ReferrerPolicy:
+            ReferrerPolicy: strict-origin-when-cross-origin
+            Override: true
+          XSSProtection:
+            ModeBlock: true
+            Protection: true
+            Override: true                    # X-XSS-Protection: 1; mode=block
+        CustomHeadersConfig:
+          Items:
+            - Header: Permissions-Policy
+              Value: "camera=(), microphone=(), geolocation=()"
+              Override: true
+            - Header: Content-Security-Policy
+              Value: !Sub
+                - "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self'; connect-src 'self' https://*.execute-api.ap-northeast-1.amazonaws.com wss://*.execute-api.ap-northeast-1.amazonaws.com; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none';"
+                - {}
+              Override: true
+
   # === CloudFront Distribution ===
   CloudFrontDistribution:
     Type: AWS::CloudFront::Distribution
@@ -71,6 +106,7 @@ Resources:
             - GET
             - HEAD
           CachePolicyId: 658327ea-f89d-4fab-a63d-7e88639e58f6  # Managed-CachingOptimized
+          ResponseHeadersPolicyId: !Ref SecurityHeadersPolicy
           Compress: true
           TargetOriginId: S3Origin
           ViewerProtocolPolicy: redirect-to-https
@@ -417,6 +453,13 @@ Resources:
       ExplicitAuthFlows:
         - ALLOW_USER_PASSWORD_AUTH
         - ALLOW_REFRESH_TOKEN_AUTH
+      AccessTokenValidity: 60       # 60 minutes
+      IdTokenValidity: 60           # 60 minutes
+      RefreshTokenValidity: 7       # 7 days (default is 30)
+      TokenValidityUnits:
+        AccessToken: minutes
+        IdToken: minutes
+        RefreshToken: days
 
 Outputs:
   FrontendBucketName:

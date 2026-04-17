@@ -4,7 +4,7 @@ from aws_lambda_powertools.event_handler.api_gateway import Router
 from pydantic import BaseModel, EmailStr, Field, ValidationError
 
 from common import (
-    ok, err, tbl, get_user_id, get_membership, require_membership,
+    ok, err, validation_err, tbl, get_user_id, get_membership, require_membership,
     new_id, now_ts, create_notification,
     WORKSPACE_MEMBERS_TABLE, USERS_TABLE, COGNITO_USER_POOL_ID,
     ROLE_ORDER, cognito,
@@ -25,9 +25,12 @@ class UpdateRoleReq(BaseModel):
 def _get_user_by_email(email: str) -> dict | None:
     """Look up a Cognito user by email and return the profile from USERS_TABLE."""
     try:
+        # Strip any double-quote characters before embedding in filter string.
+        # Pydantic EmailStr already rejects them, but defence-in-depth.
+        safe_email = email.replace('"', '').replace('\\', '')
         resp = cognito.list_users(
             UserPoolId=COGNITO_USER_POOL_ID,
-            Filter=f'email = "{email}"',
+            Filter=f'email = "{safe_email}"',
             Limit=1,
         )
         users = resp.get('Users', [])
@@ -100,7 +103,7 @@ def invite_member(ws_id: str):
     try:
         body = InviteReq(**router.current_event.json_body)
     except ValidationError as e:
-        return err(str(e))
+        return validation_err(e)
 
     target = _get_user_by_email(body.email)
     if not target:
@@ -145,7 +148,7 @@ def update_member_role(ws_id: str, member_id: str):
     try:
         body = UpdateRoleReq(**router.current_event.json_body)
     except ValidationError as e:
-        return err(str(e))
+        return validation_err(e)
 
     target = get_membership(ws_id, member_id)
     if not target:
