@@ -6,6 +6,7 @@ import uuid
 from decimal import Decimal
 
 import boto3
+from boto3.dynamodb.conditions import Key, Attr
 from aws_lambda_powertools import Logger, Tracer
 from aws_lambda_powertools.event_handler.api_gateway import Response
 from aws_lambda_powertools.event_handler import content_types
@@ -188,7 +189,7 @@ def broadcast(ws_id: str, event: dict):
         return
     try:
         members = tbl(WORKSPACE_MEMBERS_TABLE).query(
-            KeyConditionExpression=boto3.dynamodb.conditions.Key('workspaceId').eq(ws_id),
+            KeyConditionExpression=Key('workspaceId').eq(ws_id),
         ).get('Items', [])
         if not members:
             return
@@ -204,7 +205,7 @@ def broadcast(ws_id: str, event: dict):
             uid = member['userId']
             user_conns = conns_tbl.query(
                 IndexName='UserIdIndex',
-                KeyConditionExpression=boto3.dynamodb.conditions.Key('userId').eq(uid),
+                KeyConditionExpression=Key('userId').eq(uid),
             ).get('Items', [])
             for conn in user_conns:
                 cid = conn['connectionId']

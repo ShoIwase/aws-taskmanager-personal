@@ -1,11 +1,11 @@
 """Workspace member management (invite / role change / remove)."""
-import boto3
 from aws_lambda_powertools.event_handler.api_gateway import Router
 from pydantic import BaseModel, EmailStr, Field, ValidationError
 
 from common import (
     ok, err, validation_err, tbl, get_user_id, get_membership, require_membership,
     new_id, now_ts, create_notification,
+    Key, dynamodb,
     WORKSPACE_MEMBERS_TABLE, USERS_TABLE, COGNITO_USER_POOL_ID,
     ROLE_ORDER, cognito,
 )
@@ -59,7 +59,7 @@ def list_members(ws_id: str):
         return err(str(e), 403)
 
     memberships = tbl(WORKSPACE_MEMBERS_TABLE).query(
-        KeyConditionExpression=boto3.dynamodb.conditions.Key('workspaceId').eq(ws_id),
+        KeyConditionExpression=Key('workspaceId').eq(ws_id),
     ).get('Items', [])
 
     if not memberships:
@@ -67,8 +67,7 @@ def list_members(ws_id: str):
 
     # Enrich with user profile
     keys = [{'userId': m['userId']} for m in memberships]
-    import boto3 as b3
-    profiles_resp = b3.resource('dynamodb').batch_get_item(
+    profiles_resp = dynamodb.batch_get_item(
         RequestItems={USERS_TABLE: {'Keys': keys}}
     )
     profiles = {p['userId']: p for p in profiles_resp.get('Responses', {}).get(USERS_TABLE, [])}
