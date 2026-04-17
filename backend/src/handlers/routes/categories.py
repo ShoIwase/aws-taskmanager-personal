@@ -5,7 +5,7 @@ from aws_lambda_powertools.event_handler.api_gateway import Router
 from pydantic import BaseModel, Field, field_validator, ValidationError
 
 from common import (
-    ok, err, tbl, get_user_id, require_membership, new_id, now_ts,
+    ok, err, validation_err, tbl, get_user_id, require_membership, new_id, now_ts,
     CATEGORIES_TABLE,
 )
 
@@ -58,7 +58,7 @@ def create_category(ws_id: str):
     try:
         body = CategoryBody(**router.current_event.json_body)
     except ValidationError as e:
-        return err(str(e))
+        return validation_err(e)
 
     item = {
         'workspaceId': ws_id,
@@ -87,7 +87,7 @@ def update_category(ws_id: str, cat_id: str):
     try:
         body = CategoryBody(**router.current_event.json_body)
     except ValidationError as e:
-        return err(str(e))
+        return validation_err(e)
 
     updated = tbl(CATEGORIES_TABLE).update_item(
         Key={'workspaceId': ws_id, 'categoryId': cat_id},

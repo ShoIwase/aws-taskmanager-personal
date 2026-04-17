@@ -9,6 +9,8 @@ import type {
   LoginResponse,
   RefreshResponse,
   SignupRequest,
+  UpdateProfileRequest,
+  ChangePasswordRequest,
   UserProfile,
   Workspace,
   WorkspaceCreateRequest,
@@ -138,6 +140,12 @@ export const auth = {
 
   forgotPassword: (email: string) =>
     request<{ message: string }>('POST', '/auth/forgot-password', { email }),
+
+  updateProfile: (req: UpdateProfileRequest) =>
+    request<{ displayName: string; timezone: string }>('PUT', '/auth/me', req),
+
+  changePassword: (req: ChangePasswordRequest) =>
+    request<{ message: string }>('POST', '/auth/change-password', req),
 }
 
 // ── Dashboard ─────────────────────────────────────────────────────────────────
@@ -273,6 +281,9 @@ export const discordSettings = {
 
   delete: (wsId: string) =>
     request<{ message: string }>('DELETE', `/workspaces/${wsId}/settings/discord`),
+
+  test: (wsId: string) =>
+    request<{ message: string }>('POST', `/workspaces/${wsId}/settings/discord/test`, {}),
 }
 
 // ── Helpers ───────────────────────────────────────────────────────────────────

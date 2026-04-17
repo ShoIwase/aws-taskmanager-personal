@@ -65,6 +65,16 @@ const router = createRouter({
           name: 'notifications',
           component: () => import('@/views/NotificationsView.vue'),
         },
+        {
+          path: 'settings',
+          name: 'settings',
+          component: () => import('@/views/SettingsView.vue'),
+        },
+        {
+          path: 'help',
+          name: 'help',
+          component: () => import('@/views/HelpView.vue'),
+        },
       ],
     },
 

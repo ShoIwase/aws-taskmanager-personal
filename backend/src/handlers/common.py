@@ -48,11 +48,17 @@ def _decimal(obj):
 def _json(obj: object) -> str:
     return json.dumps(obj, default=_decimal)
 
+_SECURE_HEADERS = {
+    'X-Content-Type-Options': 'nosniff',
+    'Cache-Control': 'no-store',
+}
+
 def ok(body: object, status: int = 200) -> Response:
     return Response(
         status_code=status,
         content_type=content_types.APPLICATION_JSON,
         body=_json(body),
+        headers=_SECURE_HEADERS,
     )
 
 def err(message: str, status: int = 400) -> Response:
@@ -60,7 +66,14 @@ def err(message: str, status: int = 400) -> Response:
         status_code=status,
         content_type=content_types.APPLICATION_JSON,
         body=_json({'error': message}),
+        headers=_SECURE_HEADERS,
     )
+
+def validation_err(exc) -> Response:
+    """Return a generic 400 without exposing internal Pydantic field paths."""
+    # Log full details server-side; return only a summary to the client.
+    logger.debug('Validation error', extra={'detail': str(exc)})
+    return err('入力値が無効です。必須項目を確認してください。')
 
 # ── Auth helpers ──────────────────────────────────────────────────────────────
 def get_user_id(router) -> str:
@@ -168,30 +181,37 @@ def create_notification(
 # ── WebSocket broadcast ───────────────────────────────────────────────────────
 def broadcast(ws_id: str, event: dict):
     """
-    Send a JSON event dict to all WebSocket connections subscribed to a workspace.
-    The event dict must have at minimum an 'event' key (matches frontend WsEvent type).
+    Send a JSON event dict to all WebSocket connections for all members of a workspace.
+    Strategy: query workspace members → query each member's connections by userId GSI.
     """
     if not WEBSOCKET_API_ID:
         return
     try:
-        conns = tbl(CONNECTIONS_TABLE).query(
-            IndexName='UserIdIndex',
-            KeyConditionExpression=boto3.dynamodb.conditions.Key('userId').eq(ws_id),
+        members = tbl(WORKSPACE_MEMBERS_TABLE).query(
+            KeyConditionExpression=boto3.dynamodb.conditions.Key('workspaceId').eq(ws_id),
         ).get('Items', [])
-        if not conns:
+        if not members:
             return
-        apigw     = boto3.client(
+
+        apigw = boto3.client(
             'apigatewaymanagementapi',
             endpoint_url=f'https://{WEBSOCKET_API_ID}.execute-api.{AWS_REGION}.amazonaws.com/prod',
         )
         message   = _json(event).encode()
         conns_tbl = tbl(CONNECTIONS_TABLE)
-        for conn in conns:
-            cid = conn['connectionId']
-            try:
-                apigw.post_to_connection(ConnectionId=cid, Data=message)
-            except apigw.exceptions.GoneException:
-                conns_tbl.delete_item(Key={'connectionId': cid})
+
+        for member in members:
+            uid = member['userId']
+            user_conns = conns_tbl.query(
+                IndexName='UserIdIndex',
+                KeyConditionExpression=boto3.dynamodb.conditions.Key('userId').eq(uid),
+            ).get('Items', [])
+            for conn in user_conns:
+                cid = conn['connectionId']
+                try:
+                    apigw.post_to_connection(ConnectionId=cid, Data=message)
+                except apigw.exceptions.GoneException:
+                    conns_tbl.delete_item(Key={'connectionId': cid})
     except Exception as e:
         logger.warning(f'WebSocket broadcast failed: {e}')
 

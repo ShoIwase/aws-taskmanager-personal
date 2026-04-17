@@ -4,7 +4,7 @@ from aws_lambda_powertools.event_handler.api_gateway import Router
 from pydantic import BaseModel, EmailStr, Field, ValidationError
 
 from common import (
-    ok, err, tbl, cognito, get_user_id, new_id, now_ts,
+    ok, err, validation_err, tbl, cognito, get_user_id, new_id, now_ts,
     USERS_TABLE, COGNITO_CLIENT_ID, COGNITO_USER_POOL_ID,
 )
 
@@ -31,12 +31,23 @@ class ForgotReq(BaseModel):
     email: EmailStr
 
 
+class ProfileUpdateReq(BaseModel):
+    displayName: str = Field(..., min_length=1, max_length=100)
+    timezone: str = Field('Asia/Tokyo', max_length=50)
+
+
+class ChangePasswordReq(BaseModel):
+    accessToken: str
+    currentPassword: str
+    newPassword: str = Field(..., min_length=8)
+
+
 @router.post('/auth/signup')
 def signup():
     try:
         body = SignupReq(**router.current_event.json_body)
     except ValidationError as e:
-        return err(str(e))
+        return validation_err(e)
 
     try:
         resp = cognito.sign_up(
@@ -88,7 +99,7 @@ def login():
     try:
         body = LoginReq(**router.current_event.json_body)
     except ValidationError as e:
-        return err(str(e))
+        return validation_err(e)
 
     try:
         resp = cognito.initiate_auth(
@@ -139,7 +150,7 @@ def refresh():
     try:
         body = RefreshReq(**router.current_event.json_body)
     except ValidationError as e:
-        return err(str(e))
+        return validation_err(e)
 
     try:
         resp = cognito.initiate_auth(
@@ -186,7 +197,7 @@ def forgot_password():
     try:
         body = ForgotReq(**router.current_event.json_body)
     except ValidationError as e:
-        return err(str(e))
+        return validation_err(e)
 
     try:
         cognito.forgot_password(ClientId=COGNITO_CLIENT_ID, Username=body.email)
@@ -199,3 +210,54 @@ def forgot_password():
 
     # Always return success to prevent user enumeration
     return ok({'message': 'If the email exists, a reset code has been sent.'})
+
+
+@router.put('/auth/me')
+def update_me():
+    try:
+        user_id = get_user_id(router)
+    except PermissionError:
+        return err('Unauthorized', 401)
+
+    try:
+        body = ProfileUpdateReq(**router.current_event.json_body)
+    except ValidationError as e:
+        return validation_err(e)
+
+    tbl(USERS_TABLE).update_item(
+        Key={'userId': user_id},
+        UpdateExpression='SET displayName = :d, #tz = :t, updatedAt = :u',
+        ExpressionAttributeNames={'#tz': 'timezone'},
+        ExpressionAttributeValues={':d': body.displayName, ':t': body.timezone, ':u': int(time.time())},
+    )
+    return ok({'displayName': body.displayName, 'timezone': body.timezone})
+
+
+@router.post('/auth/change-password')
+def change_password():
+    try:
+        get_user_id(router)  # validate session
+    except PermissionError:
+        return err('Unauthorized', 401)
+
+    try:
+        body = ChangePasswordReq(**router.current_event.json_body)
+    except ValidationError as e:
+        return validation_err(e)
+
+    try:
+        cognito.change_password(
+            AccessToken=body.accessToken,
+            PreviousPassword=body.currentPassword,
+            ProposedPassword=body.newPassword,
+        )
+    except cognito.exceptions.NotAuthorizedException:
+        return err('現在のパスワードが正しくありません', 401)
+    except cognito.exceptions.InvalidPasswordException:
+        return err('パスワードは8文字以上で入力してください', 400)
+    except Exception:
+        from common import logger
+        logger.exception('change-password error')
+        return err('パスワードの変更に失敗しました', 500)
+
+    return ok({'message': 'パスワードを変更しました'})

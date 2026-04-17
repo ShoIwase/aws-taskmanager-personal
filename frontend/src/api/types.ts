@@ -210,6 +210,18 @@ export interface DiscordSettingsRequest {
   events?: string[]
 }
 
+// ── User settings ─────────────────────────────────────────────────────────────
+export interface UpdateProfileRequest {
+  displayName: string
+  timezone?: string
+}
+
+export interface ChangePasswordRequest {
+  accessToken: string
+  currentPassword: string
+  newPassword: string
+}
+
 // ── Dashboard ─────────────────────────────────────────────────────────────────
 export interface DashboardStats {
   workspaceCount: number

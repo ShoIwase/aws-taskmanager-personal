@@ -4,8 +4,8 @@ from aws_lambda_powertools.event_handler.api_gateway import Router
 from pydantic import BaseModel, Field, field_validator, ValidationError
 
 from common import (
-    ok, err, tbl, get_user_id, require_membership,
-    DISCORD_SETTINGS_TABLE,
+    ok, err, validation_err, tbl, get_user_id, require_membership,
+    DISCORD_SETTINGS_TABLE, _send_discord,
 )
 
 router = Router()
@@ -65,7 +65,7 @@ def update_discord_settings(ws_id: str):
     try:
         body = DiscordSettingsBody(**router.current_event.json_body)
     except ValidationError as e:
-        return err(str(e))
+        return validation_err(e)
 
     item = {
         'workspaceId': ws_id,
@@ -92,3 +92,28 @@ def delete_discord_settings(ws_id: str):
 
     tbl(DISCORD_SETTINGS_TABLE).delete_item(Key={'workspaceId': ws_id})
     return ok({'message': 'Discord settings removed'})
+
+
+@router.post('/workspaces/<ws_id>/settings/discord/test')
+def test_discord_settings(ws_id: str):
+    try:
+        user_id = get_user_id(router)
+    except PermissionError:
+        return err('Unauthorized', 401)
+
+    try:
+        require_membership(ws_id, user_id, min_role='admin')
+    except (ValueError, PermissionError) as e:
+        return err(str(e), 403)
+
+    ds = tbl(DISCORD_SETTINGS_TABLE).get_item(Key={'workspaceId': ws_id}).get('Item')
+    if not ds or not ds.get('webhookUrl'):
+        return err('Discord Webhook URLが設定されていません', 400)
+
+    _send_discord(
+        ds['webhookUrl'],
+        'task_assigned',
+        '🔔 テスト送信',
+        'TaskManagerからのテスト通知です。Discord設定が正常に機能しています。',
+    )
+    return ok({'message': 'テストメッセージを送信しました'})
