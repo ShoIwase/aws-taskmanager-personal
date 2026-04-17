@@ -11,7 +11,7 @@ Resources:
   WebSocketExecutionRole:
     Type: AWS::IAM::Role
     Properties:
-      RoleName: !Sub 'TaskManager-WebSocketExecutionRole-${EnvironmentName}'
+      RoleName: TaskManager-WebSocketExecutionRole
       AssumeRolePolicyDocument:
         Version: '2012-10-17'
         Statement:
