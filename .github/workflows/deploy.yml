@@ -159,8 +159,10 @@ jobs:
 
       - name: Build and Deploy Frontend
         run: |
+          API_ENDPOINT=$(aws cloudformation list-exports --region ap-northeast-1 \
+            --query 'Exports[?Name==`TaskManagerRestApiEndpoint`].Value' --output text)
           cd frontend
           npm install
-          npm run build
+          VITE_API_ENDPOINT="$API_ENDPOINT" npm run build
           aws s3 sync dist/ s3://${{ needs.deploy-base-infrastructure.outputs.frontend-bucket-name }}/ --delete
           aws cloudfront create-invalidation --distribution-id ${{ needs.deploy-base-infrastructure.outputs.cloudfront-distribution-id }} --paths "/*"
