@@ -145,7 +145,7 @@ const groupedItems = computed(() => {
       .map((item, i) => ({ ...item, index: i }))
       .filter(item => item.type === type)
     if (items.length) {
-      groups.push({ label: TYPE_LABELS[type], items })
+      groups.push({ label: TYPE_LABELS[type] ?? type, items })
     }
   }
   void globalIdx
