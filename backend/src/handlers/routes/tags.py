@@ -1,5 +1,6 @@
 """Tag CRUD (per workspace)."""
 import re
+from botocore.exceptions import ClientError
 from aws_lambda_powertools.event_handler.api_gateway import Router
 from pydantic import BaseModel, Field, field_validator, ValidationError
 
@@ -88,13 +89,19 @@ def update_tag(ws_id: str, tag_id: str):
     except ValidationError as e:
         return validation_err(e)
 
-    updated = tbl(TAGS_TABLE).update_item(
-        Key={'workspaceId': ws_id, 'tagId': tag_id},
-        UpdateExpression='SET #nm = :nm, color = :color',
-        ExpressionAttributeNames={'#nm': 'name'},
-        ExpressionAttributeValues={':nm': body.name, ':color': body.color},
-        ReturnValues='ALL_NEW',
-    )
+    try:
+        updated = tbl(TAGS_TABLE).update_item(
+            Key={'workspaceId': ws_id, 'tagId': tag_id},
+            UpdateExpression='SET #nm = :nm, color = :color',
+            ConditionExpression='attribute_exists(tagId)',
+            ExpressionAttributeNames={'#nm': 'name'},
+            ExpressionAttributeValues={':nm': body.name, ':color': body.color},
+            ReturnValues='ALL_NEW',
+        )
+    except ClientError as e:
+        if e.response['Error']['Code'] == 'ConditionalCheckFailedException':
+            return err('Tag not found', 404)
+        raise
     return ok(updated['Attributes'])
 
 

@@ -52,6 +52,8 @@ def _json(obj: object) -> str:
 _SECURE_HEADERS = {
     'X-Content-Type-Options': 'nosniff',
     'Cache-Control': 'no-store',
+    'X-Frame-Options': 'DENY',
+    'Strict-Transport-Security': 'max-age=31536000; includeSubDomains',
 }
 
 def ok(body: object, status: int = 200) -> Response:
