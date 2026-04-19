@@ -26,33 +26,51 @@ async function onSubmit() {
 
 <template>
   <div class="auth-page">
-    <div class="auth-card">
-      <h1 class="auth-title">パスワードリセット</h1>
-
-      <div v-if="sent" class="success-msg">
-        <p>パスワードリセットメールを送信しました。</p>
-        <p>メールに記載のコードを確認してください。</p>
-        <button class="btn-primary mt" @click="router.push('/login')">ログインへ戻る</button>
+    <div class="auth-panel">
+      <div class="auth-brand">
+        <div class="brand-mark">TM</div>
+        <h1 class="brand-title">TaskManager</h1>
+        <p class="brand-sub">パスワードをリセット</p>
       </div>
 
-      <template v-else>
-        <p class="auth-sub">登録済みのメールアドレスを入力してください。</p>
+      <div class="auth-card">
+        <template v-if="sent">
+          <div class="success-box">
+            <div class="success-icon">✉</div>
+            <h2>メールを送信しました</h2>
+            <p>入力したメールアドレス宛にリセット用コードを送りました。メールをご確認ください。</p>
+            <button class="btn-submit" @click="router.push('/login')">ログインへ戻る</button>
+          </div>
+        </template>
 
-        <div class="field">
-          <label>メールアドレス</label>
-          <input v-model="email" type="email" autocomplete="email" placeholder="you@example.com" @keyup.enter="onSubmit" />
-        </div>
+        <template v-else>
+          <h2 class="card-title">パスワードリセット</h2>
+          <p class="card-desc">登録済みのメールアドレスを入力してください。リセット用コードをお送りします。</p>
 
-        <p v-if="error" class="error-msg">{{ error }}</p>
+          <div class="field">
+            <label for="email">メールアドレス</label>
+            <input
+              id="email"
+              v-model="email"
+              type="email"
+              autocomplete="email"
+              placeholder="you@example.com"
+              @keyup.enter="onSubmit"
+            />
+          </div>
 
-        <button class="btn-primary" :disabled="loading" @click="onSubmit">
-          {{ loading ? '送信中…' : '送信' }}
-        </button>
+          <div v-if="error" class="error-box" role="alert">{{ error }}</div>
 
-        <p class="auth-link">
-          <router-link to="/login">ログインへ戻る</router-link>
-        </p>
-      </template>
+          <button class="btn-submit" :disabled="loading || !email" @click="onSubmit">
+            <span v-if="loading" class="spinner"></span>
+            {{ loading ? '送信中…' : 'リセットメールを送信' }}
+          </button>
+
+          <div class="auth-links">
+            <RouterLink to="/login" class="link-sm">← ログインへ戻る</RouterLink>
+          </div>
+        </template>
+      </div>
     </div>
   </div>
 </template>
@@ -64,47 +82,129 @@ async function onSubmit() {
   align-items: center;
   justify-content: center;
   background: var(--color-background);
-  padding: 1rem;
+  background-image:
+    radial-gradient(ellipse 80% 60% at 50% -10%, rgba(91,95,222,0.10) 0%, transparent 60%);
+  padding: 2rem 1rem;
 }
-.auth-card {
-  background: var(--color-background-soft);
-  border: 1px solid var(--color-border);
-  border-radius: 10px;
-  padding: 2rem;
+.auth-panel {
   width: 100%;
   max-width: 380px;
   display: flex;
   flex-direction: column;
+  align-items: center;
+  gap: 1.5rem;
+}
+.auth-brand { text-align: center; }
+.brand-mark {
+  width: 44px;
+  height: 44px;
+  background: var(--accent);
+  border-radius: 10px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 0.875rem;
+  font-weight: 800;
+  color: #fff;
+  letter-spacing: 0.02em;
+  margin-bottom: 0.625rem;
+  box-shadow: 0 4px 14px rgba(91,95,222,0.35);
+}
+.brand-title { font-size: 1.375rem; font-weight: 700; color: var(--color-heading); letter-spacing: -0.02em; }
+.brand-sub { font-size: 0.8125rem; color: var(--color-text); margin-top: 0.25rem; }
+
+.auth-card {
+  width: 100%;
+  background: var(--color-background-soft);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-xl, 16px);
+  padding: 1.75rem;
+  box-shadow: var(--shadow-md);
+  display: flex;
+  flex-direction: column;
   gap: 1rem;
 }
-.auth-title { font-size: 1.25rem; font-weight: 700; margin: 0; color: var(--color-heading); }
-.auth-sub { font-size: 0.875rem; color: var(--color-text); margin: 0; }
-.field { display: flex; flex-direction: column; gap: 0.25rem; }
-.field label { font-size: 0.8rem; font-weight: 500; }
+.card-title { font-size: 1rem; font-weight: 600; color: var(--color-heading); }
+.card-desc { font-size: 0.8125rem; color: var(--color-text); line-height: 1.6; }
+
+.field { display: flex; flex-direction: column; gap: 0.3rem; }
+.field label { font-size: 0.8125rem; font-weight: 500; color: var(--color-heading); }
 .field input {
-  padding: 0.5rem 0.75rem;
-  border: 1px solid var(--color-border);
-  border-radius: 4px;
+  height: 38px;
+  padding: 0 0.75rem;
+  border: 1.5px solid var(--color-border);
+  border-radius: var(--radius-md, 8px);
   background: var(--color-background);
-  color: var(--color-text);
+  color: var(--color-heading);
   font-size: 0.875rem;
+  transition: border-color 0.15s, box-shadow 0.15s;
 }
-.field input:focus { outline: 2px solid #4f81ff; outline-offset: 1px; }
-.btn-primary {
-  padding: 0.55rem;
-  background: #4f81ff;
+.field input::placeholder { color: #9ca3af; }
+.field input:focus { outline: none; border-color: var(--accent); box-shadow: 0 0 0 3px rgba(91,95,222,0.12); }
+
+.error-box {
+  background: var(--danger-light, #fef2f2);
+  border: 1px solid rgba(239,68,68,0.25);
+  border-radius: var(--radius-md, 8px);
+  padding: 0.625rem 0.75rem;
+  font-size: 0.8125rem;
+  color: var(--danger);
+}
+
+.btn-submit {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.5rem;
+  height: 40px;
+  background: var(--accent);
   color: #fff;
   border: none;
-  border-radius: 4px;
+  border-radius: var(--radius-md, 8px);
   font-size: 0.875rem;
   font-weight: 600;
   cursor: pointer;
+  transition: background 0.15s, transform 0.1s;
+  box-shadow: 0 2px 8px rgba(91,95,222,0.25);
 }
-.btn-primary:hover:not(:disabled) { background: #3a68e0; }
-.btn-primary:disabled { opacity: 0.5; cursor: not-allowed; }
-.btn-primary.mt { margin-top: 0.5rem; }
-.error-msg { color: #e05252; font-size: 0.8rem; margin: 0; }
-.auth-link { font-size: 0.8rem; text-align: center; margin: 0; }
-.auth-link a { color: #4f81ff; text-decoration: none; }
-.success-msg { font-size: 0.875rem; color: var(--color-text); display: flex; flex-direction: column; gap: 0.5rem; }
+.btn-submit:hover:not(:disabled) { background: var(--accent-hover); }
+.btn-submit:active:not(:disabled) { transform: scale(0.98); }
+.btn-submit:disabled { opacity: 0.55; cursor: not-allowed; box-shadow: none; }
+
+.spinner {
+  width: 14px; height: 14px;
+  border: 2px solid rgba(255,255,255,0.3);
+  border-top-color: #fff;
+  border-radius: 50%;
+  animation: spin 0.65s linear infinite;
+}
+@keyframes spin { to { transform: rotate(360deg); } }
+
+.auth-links { text-align: center; }
+.link-sm { font-size: 0.8125rem; color: var(--accent); }
+.link-sm:hover { text-decoration: underline; }
+
+.success-box {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.875rem;
+  text-align: center;
+  padding: 0.25rem 0;
+}
+.success-icon {
+  width: 48px;
+  height: 48px;
+  background: var(--accent-light, #eff0fd);
+  border: 2px solid var(--accent-border, #c5c7f5);
+  border-radius: 50%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 1.25rem;
+  color: var(--accent);
+}
+.success-box h2 { font-size: 1rem; font-weight: 700; color: var(--color-heading); }
+.success-box p { font-size: 0.8375rem; color: var(--color-text); line-height: 1.6; }
+.success-box .btn-submit { width: 100%; }
 </style>
