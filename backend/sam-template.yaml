@@ -12,6 +12,11 @@ Parameters:
     Type: String
     Description: ID of the Cognito User Pool
 
+  FrontendDomain:
+    Type: String
+    Default: taskmanager.bar504.net
+    Description: Frontend domain used for CORS (custom domain or CloudFront default)
+
 Globals:
   Function:
     Runtime: python3.12
@@ -37,7 +42,7 @@ Globals:
         COMMENTS_TABLE:           !ImportValue CommentsTableName
         NOTIFICATIONS_TABLE:      !ImportValue NotificationsTableName
         DISCORD_SETTINGS_TABLE:   !ImportValue DiscordSettingsTableName
-        CLOUDFRONT_DOMAIN:        !ImportValue TaskManagerFrontendDomain
+        CLOUDFRONT_DOMAIN:        !Ref FrontendDomain
 
 Resources:
 
@@ -53,9 +58,7 @@ Resources:
       Cors:
         AllowMethods: "'GET,POST,PUT,PATCH,DELETE,OPTIONS'"
         AllowHeaders: "'Authorization,Content-Type'"
-        AllowOrigin: !Sub
-          - "'https://${Domain}'"
-          - Domain: !ImportValue TaskManagerFrontendDomain
+        AllowOrigin: !Sub "'https://${FrontendDomain}'"
       Auth:
         DefaultAuthorizer: CognitoAuthorizer
         Authorizers:

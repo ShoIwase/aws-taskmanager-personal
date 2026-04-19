@@ -515,11 +515,8 @@ Outputs:
       Name: TaskManagerCloudFrontDomainName
 
   FrontendDomain:
-    Description: Effective frontend domain (custom domain if set, otherwise CloudFront default)
-    Value: !If
-      - HasCustomDomain
-      - !Ref CustomDomain
-      - !GetAtt CloudFrontDistribution.DomainName
+    Description: CloudFront domain name (kept for backwards compatibility with existing stacks)
+    Value: !GetAtt CloudFrontDistribution.DomainName
     Export:
       Name: TaskManagerFrontendDomain
 

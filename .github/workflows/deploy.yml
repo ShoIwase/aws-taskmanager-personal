@@ -148,7 +148,8 @@ jobs:
             --resolve-s3 \
             --no-fail-on-empty-changeset \
             --parameter-overrides \
-              CognitoUserPoolId=${{ needs.deploy-base-infrastructure.outputs.cognito-user-pool-id }}
+              CognitoUserPoolId=${{ needs.deploy-base-infrastructure.outputs.cognito-user-pool-id }} \
+              FrontendDomain=taskmanager.bar504.net
 
   deploy-frontend:
     runs-on: ubuntu-latest
