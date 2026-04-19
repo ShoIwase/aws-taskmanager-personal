@@ -70,12 +70,17 @@ def signup():
 
     user_id = resp['UserSub']
 
-    # Auto-confirm: personal app, no email verification required
+    # Auto-confirm and mark email verified: personal app, no email verification flow
     if not resp['UserConfirmed']:
         cognito.admin_confirm_sign_up(
             UserPoolId=COGNITO_USER_POOL_ID,
             Username=body.email,
         )
+    cognito.admin_update_user_attributes(
+        UserPoolId=COGNITO_USER_POOL_ID,
+        Username=body.email,
+        UserAttributes=[{'Name': 'email_verified', 'Value': 'true'}],
+    )
 
     tbl(USERS_TABLE).put_item(Item={
         'userId':      user_id,
@@ -203,6 +208,17 @@ def forgot_password():
         cognito.forgot_password(ClientId=COGNITO_CLIENT_ID, Username=body.email)
     except cognito.exceptions.UserNotFoundException:
         pass  # Don't reveal whether the email exists
+    except cognito.exceptions.InvalidParameterException:
+        # email_verified=false (auto-confirmed without verification) — fix and retry
+        try:
+            cognito.admin_update_user_attributes(
+                UserPoolId=COGNITO_USER_POOL_ID,
+                Username=body.email,
+                UserAttributes=[{'Name': 'email_verified', 'Value': 'true'}],
+            )
+            cognito.forgot_password(ClientId=COGNITO_CLIENT_ID, Username=body.email)
+        except Exception:
+            pass  # Still return success to prevent user enumeration
     except Exception:
         from common import logger
         logger.exception('forgot-password error')

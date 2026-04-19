@@ -17,12 +17,8 @@ export const useAuthStore = defineStore('auth', () => {
     try {
       const resp = await authApi.login(email, password)
       setTokens(resp.idToken, resp.accessToken, resp.refreshToken)
-      user.value = {
-        userId:      resp.user.userId,
-        email:       resp.user.email,
-        displayName: resp.user.displayName,
-        timezone:    'Asia/Tokyo',
-      }
+      // Fetch full profile (includes timezone and other fields not in login response)
+      user.value = await authApi.me()
     } catch (e: unknown) {
       error.value = e instanceof Error ? e.message : 'Login failed'
       throw e
@@ -49,17 +45,21 @@ export const useAuthStore = defineStore('auth', () => {
     }
   }
 
+  let _restoring: Promise<boolean> | null = null
   async function restoreSession(): Promise<boolean> {
     if (!hasRefreshToken()) return false
-    try {
-      await authApi.refresh()
-      const profile = await authApi.me()
-      user.value    = profile
-      return true
-    } catch {
-      clearTokens()
-      return false
-    }
+    if (_restoring) return _restoring
+    _restoring = (async () => {
+      try {
+        await authApi.refresh()
+        user.value = await authApi.me()
+        return true
+      } catch {
+        clearTokens()
+        return false
+      }
+    })().finally(() => { _restoring = null })
+    return _restoring
   }
 
   function logout(): void {
