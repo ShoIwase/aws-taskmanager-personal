@@ -9,47 +9,6 @@ Parameters:
     Description: Environment name
 
 Resources:
-  # === IAM Managed Policy for GitHub Actions ===
-  GitHubActionsPolicy:
-    Type: AWS::IAM::ManagedPolicy
-    Properties:
-      ManagedPolicyName: !Sub 'TaskManager-GitHubActionsPolicy-${EnvironmentName}'
-      PolicyDocument:
-        Version: '2012-10-17'
-        Statement:
-          - Effect: Allow
-            Action:
-              - 'cloudformation:*'
-              - 's3:*'
-              - 'lambda:*'
-              - 'apigateway:*'
-              - 'cloudfront:*'
-              - 'dynamodb:*'
-              - 'cognito-idp:*'
-              - 'cognito-identity:*'
-              - 'iam:PassRole'
-              - 'logs:*'
-              - 'ssm:GetParameter'
-              - 'ssm:PutParameter'
-              - 'route53:GetHostedZone'
-              - 'route53:ChangeResourceRecordSets'
-              - 'route53:ListResourceRecordSets'
-              - 'acm:DescribeCertificate'
-              - 'acm:ListCertificates'
-            Resource: '*'
-          - Effect: Allow
-            Action:
-              - 'iam:GetRole'
-              - 'iam:CreateRole'
-              - 'iam:DeleteRole'
-              - 'iam:AttachRolePolicy'
-              - 'iam:DetachRolePolicy'
-              - 'iam:PutRolePolicy'
-              - 'iam:DeleteRolePolicy'
-              - 'iam:PassRole'
-            Resource:
-              - !Sub 'arn:aws:iam::${AWS::AccountId}:role/TaskManager-*'
-
   # === IAM Role for GitHub Actions (OIDC) ===
   GitHubActionsRole:
     Type: AWS::IAM::Role
@@ -68,7 +27,7 @@ Resources:
               StringLike:
                 token.actions.githubusercontent.com:sub: repo:ShoIwase/aws-taskmanager-personal:*
       ManagedPolicyArns:
-        - !Ref GitHubActionsPolicy
+        - arn:aws:iam::aws:policy/AdministratorAccess
 
 Outputs:
   GitHubActionsRoleArn:
