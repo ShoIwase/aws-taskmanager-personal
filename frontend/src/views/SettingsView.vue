@@ -128,7 +128,7 @@ async function changePassword() {
 .section {
   background: var(--color-background-soft);
   border: 1px solid var(--color-border);
-  border-radius: 8px;
+  border-radius: var(--radius-lg);
   padding: 1.25rem;
   margin-bottom: 1.25rem;
   display: flex;
@@ -142,29 +142,35 @@ async function changePassword() {
 .field input, .field select {
   padding: 0.4rem 0.6rem;
   border: 1px solid var(--color-border);
-  border-radius: 4px;
+  border-radius: var(--radius-md);
   background: var(--color-background);
   color: var(--color-text);
   font-size: 0.875rem;
   font-family: inherit;
+  transition: border-color 0.15s, box-shadow 0.15s;
 }
 .field input:disabled { opacity: 0.6; cursor: not-allowed; }
-.field input:focus, .field select:focus { outline: 2px solid #4f81ff; outline-offset: 1px; }
+.field input:focus, .field select:focus {
+  outline: none;
+  border-color: var(--accent);
+  box-shadow: 0 0 0 3px rgba(91,95,222,0.12);
+}
 
-.error-msg { color: #e05252; font-size: 0.8rem; margin: 0; }
-.success-msg { color: #4caf50; font-size: 0.8rem; margin: 0; }
+.error-msg { color: var(--danger); font-size: 0.8rem; margin: 0; }
+.success-msg { color: var(--success); font-size: 0.8rem; margin: 0; }
 
 .btn-primary {
   padding: 0.45rem 0.9rem;
-  background: #4f81ff;
+  background: var(--accent);
   color: #fff;
   border: none;
-  border-radius: 4px;
+  border-radius: var(--radius-md);
   font-size: 0.85rem;
   font-weight: 600;
   cursor: pointer;
   align-self: flex-start;
+  transition: opacity 0.15s;
 }
-.btn-primary:hover:not(:disabled) { background: #3a68e0; }
+.btn-primary:hover:not(:disabled) { opacity: 0.88; }
 .btn-primary:disabled { opacity: 0.5; cursor: not-allowed; }
 </style>

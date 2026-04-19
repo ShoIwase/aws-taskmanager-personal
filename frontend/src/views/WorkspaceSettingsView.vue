@@ -268,7 +268,7 @@ async function deleteTag(tag: Tag) {
 .section {
   background: var(--color-background-soft);
   border: 1px solid var(--color-border);
-  border-radius: 8px;
+  border-radius: var(--radius-lg);
   padding: 1.25rem;
   margin-bottom: 1.25rem;
   display: flex;
@@ -282,13 +282,18 @@ async function deleteTag(tag: Tag) {
 .field input, .field textarea {
   padding: 0.4rem 0.6rem;
   border: 1px solid var(--color-border);
-  border-radius: 4px;
+  border-radius: var(--radius-md);
   background: var(--color-background);
   color: var(--color-text);
   font-size: 0.875rem;
   font-family: inherit;
+  transition: border-color 0.15s, box-shadow 0.15s;
 }
-.field input:focus, .field textarea:focus { outline: 2px solid #4f81ff; outline-offset: 1px; }
+.field input:focus, .field textarea:focus {
+  outline: none;
+  border-color: var(--accent);
+  box-shadow: 0 0 0 3px rgba(91,95,222,0.12);
+}
 
 .chip-list { list-style: none; padding: 0; margin: 0; display: flex; flex-wrap: wrap; gap: 0.4rem; }
 .chip {
@@ -296,7 +301,7 @@ async function deleteTag(tag: Tag) {
   align-items: center;
   gap: 0.35rem;
   padding: 0.2rem 0.5rem;
-  border-radius: 4px;
+  border-radius: var(--radius-md);
   border: 1px solid var(--color-border);
   font-size: 0.8rem;
   background: var(--color-background);
@@ -312,51 +317,59 @@ async function deleteTag(tag: Tag) {
   font-size: 0.9rem;
   line-height: 1;
 }
-.chip-del:hover { color: #e05252; }
+.chip-del:hover { color: var(--danger); }
 
 .add-row { display: flex; gap: 0.5rem; align-items: center; }
 .add-row input[type="text"] {
   flex: 1;
   padding: 0.4rem 0.6rem;
   border: 1px solid var(--color-border);
-  border-radius: 4px;
+  border-radius: var(--radius-md);
   background: var(--color-background);
   color: var(--color-text);
   font-size: 0.875rem;
+  transition: border-color 0.15s, box-shadow 0.15s;
 }
-.color-picker { width: 36px; height: 32px; padding: 0; border: 1px solid var(--color-border); border-radius: 4px; cursor: pointer; }
+.add-row input[type="text"]:focus {
+  outline: none;
+  border-color: var(--accent);
+  box-shadow: 0 0 0 3px rgba(91,95,222,0.12);
+}
+.color-picker { width: 36px; height: 32px; padding: 0; border: 1px solid var(--color-border); border-radius: var(--radius-md); cursor: pointer; }
 
 .checkbox-row { display: flex; align-items: center; gap: 0.5rem; font-size: 0.875rem; cursor: pointer; }
 .event-checks { display: flex; flex-direction: column; gap: 0.4rem; padding-left: 0.25rem; }
 .discord-actions { display: flex; gap: 0.5rem; flex-wrap: wrap; }
-.success-msg { color: #4caf50; font-size: 0.8rem; margin: 0; }
+.success-msg { color: var(--success); font-size: 0.8rem; margin: 0; }
 
-.error-msg { color: #e05252; font-size: 0.8rem; margin: 0; }
+.error-msg { color: var(--danger); font-size: 0.8rem; margin: 0; }
 
 .btn-primary {
   padding: 0.45rem 0.9rem;
-  background: #4f81ff;
+  background: var(--accent);
   color: #fff;
   border: none;
-  border-radius: 4px;
+  border-radius: var(--radius-md);
   font-size: 0.85rem;
   font-weight: 600;
   cursor: pointer;
   align-self: flex-start;
+  transition: opacity 0.15s;
 }
-.btn-primary:hover:not(:disabled) { background: #3a68e0; }
+.btn-primary:hover:not(:disabled) { opacity: 0.88; }
 .btn-primary:disabled { opacity: 0.5; cursor: not-allowed; }
 .btn-primary.small { padding: 0.35rem 0.65rem; font-size: 0.8rem; }
 .btn-ghost {
   padding: 0.45rem 0.9rem;
   background: transparent;
   color: var(--color-text);
-  border: 1px solid var(--color-border);
-  border-radius: 4px;
+  border: 1.5px solid var(--color-border);
+  border-radius: var(--radius-md);
   font-size: 0.85rem;
   cursor: pointer;
   align-self: flex-start;
+  transition: background 0.12s, border-color 0.12s;
 }
-.btn-ghost:hover:not(:disabled) { background: var(--color-background-mute); }
+.btn-ghost:hover:not(:disabled) { background: var(--color-background-mute); border-color: var(--accent-border, #c5c7f5); }
 .btn-ghost:disabled { opacity: 0.5; cursor: not-allowed; }
 </style>
