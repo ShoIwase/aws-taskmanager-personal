@@ -243,10 +243,13 @@ def list_tasks(ws_id: str):
 
     # If filtering by parent (subtasks)
     if parent_id:
-        items = tbl(TASKS_TABLE).query(
-            IndexName='ParentIdIdx',
-            KeyConditionExpression=Key('parentId').eq(parent_id),
-        ).get('Items', [])
+        items = [
+            t for t in tbl(TASKS_TABLE).query(
+                IndexName='ParentIdIdx',
+                KeyConditionExpression=Key('parentId').eq(parent_id),
+            ).get('Items', [])
+            if t.get('workspaceId') == ws_id
+        ]
     else:
         # Base query: all tasks for workspace (top-level only if no parentId filter)
         items = tbl(TASKS_TABLE).query(
@@ -397,11 +400,14 @@ def get_task(ws_id: str, task_id: str):
     if not item:
         return err('Task not found', 404)
 
-    # Subtasks
-    subtasks = tbl(TASKS_TABLE).query(
-        IndexName='ParentIdIdx',
-        KeyConditionExpression=Key('parentId').eq(task_id),
-    ).get('Items', [])
+    # Subtasks — filter by workspaceId to prevent cross-workspace leakage
+    subtasks = [
+        t for t in tbl(TASKS_TABLE).query(
+            IndexName='ParentIdIdx',
+            KeyConditionExpression=Key('parentId').eq(task_id),
+        ).get('Items', [])
+        if t.get('workspaceId') == ws_id
+    ]
 
     enriched = _enrich_task(item)
     enriched['subtasks'] = subtasks
