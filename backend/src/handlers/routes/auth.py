@@ -71,16 +71,20 @@ def signup():
     user_id = resp['UserSub']
 
     # Auto-confirm and mark email verified: personal app, no email verification flow
-    if not resp['UserConfirmed']:
-        cognito.admin_confirm_sign_up(
+    try:
+        if not resp['UserConfirmed']:
+            cognito.admin_confirm_sign_up(
+                UserPoolId=COGNITO_USER_POOL_ID,
+                Username=body.email,
+            )
+        cognito.admin_update_user_attributes(
             UserPoolId=COGNITO_USER_POOL_ID,
             Username=body.email,
+            UserAttributes=[{'Name': 'email_verified', 'Value': 'true'}],
         )
-    cognito.admin_update_user_attributes(
-        UserPoolId=COGNITO_USER_POOL_ID,
-        Username=body.email,
-        UserAttributes=[{'Name': 'email_verified', 'Value': 'true'}],
-    )
+    except Exception:
+        from common import logger
+        logger.exception('post-signup confirm error')
 
     tbl(USERS_TABLE).put_item(Item={
         'userId':      user_id,
