@@ -31,6 +31,11 @@ Resources:
               - 'logs:*'
               - 'ssm:GetParameter'
               - 'ssm:PutParameter'
+              - 'route53:GetHostedZone'
+              - 'route53:ChangeResourceRecordSets'
+              - 'route53:ListResourceRecordSets'
+              - 'acm:DescribeCertificate'
+              - 'acm:ListCertificates'
             Resource: '*'
           - Effect: Allow
             Action:
