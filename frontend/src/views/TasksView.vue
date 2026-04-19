@@ -322,29 +322,17 @@ function categoryName(catId: string | undefined) {
         </span>
       </div>
       <div class="header-right">
-        <!-- View toggle -->
         <div class="view-toggle" role="group" aria-label="表示切替">
-          <button
-            class="toggle-btn"
-            :class="{ active: viewMode === 'list' }"
-            title="リスト表示"
-            @click="viewMode = 'list'"
-          >
+          <button class="toggle-btn" :class="{ active: viewMode === 'list' }" title="リスト" @click="viewMode = 'list'">
             <svg width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
               <line x1="8" y1="6" x2="21" y2="6"/><line x1="8" y1="12" x2="21" y2="12"/>
               <line x1="8" y1="18" x2="21" y2="18"/><line x1="3" y1="6" x2="3.01" y2="6"/>
               <line x1="3" y1="12" x2="3.01" y2="12"/><line x1="3" y1="18" x2="3.01" y2="18"/>
             </svg>
           </button>
-          <button
-            class="toggle-btn"
-            :class="{ active: viewMode === 'kanban' }"
-            title="カンバン表示"
-            @click="viewMode = 'kanban'"
-          >
+          <button class="toggle-btn" :class="{ active: viewMode === 'kanban' }" title="カンバン" @click="viewMode = 'kanban'">
             <svg width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
-              <rect x="3" y="3" width="5" height="18" rx="1"/>
-              <rect x="10" y="3" width="5" height="12" rx="1"/>
+              <rect x="3" y="3" width="5" height="18" rx="1"/><rect x="10" y="3" width="5" height="12" rx="1"/>
               <rect x="17" y="3" width="5" height="15" rx="1"/>
             </svg>
           </button>
@@ -358,15 +346,60 @@ function categoryName(catId: string | undefined) {
       </div>
     </div>
 
-    <!-- ── Filter bar ── -->
-    <div class="filter-bar">
+    <!-- ── Toolbar: search + filter toggle + results ── -->
+    <div class="toolbar">
       <div class="search-wrap">
         <svg class="search-icon" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
           <circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/>
         </svg>
         <input v-model="keyword" type="text" placeholder="タスクを検索…" class="search-input" />
+        <button v-if="keyword" class="search-clear" @click="keyword = ''" aria-label="クリア">
+          <svg width="12" height="12" fill="none" stroke="currentColor" stroke-width="2.5" viewBox="0 0 24 24">
+            <line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/>
+          </svg>
+        </button>
       </div>
-      <div class="filter-selects">
+
+      <button
+        class="filter-toggle"
+        :class="{ active: showFilters || hasActiveFilters }"
+        @click="showFilters = !showFilters"
+      >
+        <svg width="13" height="13" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+          <polygon points="22 3 2 3 10 12.46 10 19 14 21 14 12.46 22 3"/>
+        </svg>
+        フィルター
+        <span v-if="hasActiveFilters" class="filter-badge">
+          {{ [statusFilter,priorityFilter,categoryFilter,myTasksOnly?'1':''].filter(Boolean).length }}
+        </span>
+      </button>
+
+      <div class="toolbar-right">
+        <label v-if="viewMode === 'list' && filteredTasks.length" class="select-all-wrap">
+          <input
+            type="checkbox"
+            class="select-all-cb"
+            :checked="selectedIds.size === filteredTasks.length && filteredTasks.length > 0"
+            :indeterminate="selectedIds.size > 0 && selectedIds.size < filteredTasks.length"
+            @change="selectedIds.size === filteredTasks.length ? clearSelection() : selectAll()"
+          />
+        </label>
+        <span class="results-count">
+          <span class="count-num">{{ filteredTasks.length }}</span>
+          <span class="count-sep"> / {{ topLevelTasks.length }}件</span>
+        </span>
+        <button v-if="hasActiveFilters" class="clear-btn" @click="clearFilters">
+          <svg width="11" height="11" fill="none" stroke="currentColor" stroke-width="2.5" viewBox="0 0 24 24">
+            <line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/>
+          </svg>
+          クリア
+        </button>
+      </div>
+    </div>
+
+    <!-- ── Collapsible filter panel ── -->
+    <Transition name="filter-slide">
+      <div v-if="showFilters" class="filter-panel">
         <select v-model="statusFilter" class="filter-select">
           <option value="">すべてのステータス</option>
           <option value="todo">未着手</option>
@@ -397,30 +430,7 @@ function categoryName(catId: string | undefined) {
           自分のみ
         </label>
       </div>
-    </div>
-
-    <!-- ── Results / Bulk bar ── -->
-    <div class="results-bar">
-      <div class="results-left">
-        <label class="select-all-check" v-if="viewMode === 'list' && filteredTasks.length">
-          <input
-            type="checkbox"
-            :checked="selectedIds.size === filteredTasks.length && filteredTasks.length > 0"
-            :indeterminate="selectedIds.size > 0 && selectedIds.size < filteredTasks.length"
-            @change="selectedIds.size === filteredTasks.length ? clearSelection() : selectAll()"
-          />
-        </label>
-        <span class="results-count">
-          {{ filteredTasks.length }}<span class="results-total"> / {{ topLevelTasks.length }}件</span>
-        </span>
-        <button v-if="hasActiveFilters" class="clear-filters" @click="clearFilters">
-          <svg width="12" height="12" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
-            <line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/>
-          </svg>
-          クリア
-        </button>
-      </div>
-    </div>
+    </Transition>
 
     <!-- ── Bulk action bar ── -->
     <Transition name="bulk-slide">
@@ -430,11 +440,9 @@ function categoryName(catId: string | undefined) {
           <option value="">ステータスを変更…</option>
           <option v-for="(label, val) in STATUS_LABELS" :key="val" :value="val">{{ label }}</option>
         </select>
-        <button class="btn-primary sm" :disabled="!bulkStatus || bulkActing" @click="applyBulkStatus">
-          適用
-        </button>
+        <button class="btn-primary sm" :disabled="!bulkStatus || bulkActing" @click="applyBulkStatus">適用</button>
         <button class="btn-danger-ghost sm" :disabled="bulkActing" @click="bulkDelete">
-          <svg width="13" height="13" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+          <svg width="12" height="12" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
             <polyline points="3 6 5 6 21 6"/>
             <path d="M19 6v14a2 2 0 01-2 2H7a2 2 0 01-2-2V6m3 0V4a1 1 0 011-1h4a1 1 0 011 1v2"/>
           </svg>
@@ -450,11 +458,10 @@ function categoryName(catId: string | undefined) {
         <div class="modal-header">
           <h2 class="modal-title">{{ editingTask ? 'タスクを編集' : '新しいタスク' }}</h2>
           <div class="modal-header-actions">
-            <!-- Templates button -->
             <div class="template-wrap" v-if="!editingTask">
               <button class="btn-ghost sm" @click="showTemplates = !showTemplates">
                 テンプレート
-                <svg width="12" height="12" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                <svg width="11" height="11" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
                   <polyline :points="showTemplates ? '18 15 12 9 6 15' : '6 9 12 15 18 9'"/>
                 </svg>
               </button>
@@ -517,10 +524,7 @@ function categoryName(catId: string | undefined) {
               <input v-model="form.dueDate" type="date" />
             </div>
             <div class="field">
-              <label>
-                リマインダー
-                <span class="field-hint">（Discord通知）</span>
-              </label>
+              <label>リマインダー <span class="field-hint">（Discord通知）</span></label>
               <input v-model="form.reminderAt" type="datetime-local" />
             </div>
           </div>
@@ -535,10 +539,8 @@ function categoryName(catId: string | undefined) {
             <label>タグ</label>
             <div class="chip-selector">
               <button
-                v-for="tag in wsStore.tagList"
-                :key="tag.tagId"
-                type="button"
-                class="chip-btn"
+                v-for="tag in wsStore.tagList" :key="tag.tagId"
+                type="button" class="chip-btn"
                 :class="{ selected: form.tagIds.includes(tag.tagId) }"
                 :style="form.tagIds.includes(tag.tagId) ? { background: tag.color, borderColor: tag.color, color: '#fff' } : {}"
                 @click="toggleTag(tag.tagId)"
@@ -549,10 +551,8 @@ function categoryName(catId: string | undefined) {
             <label>担当者</label>
             <div class="chip-selector">
               <button
-                v-for="m in wsStore.memberList"
-                :key="m.userId"
-                type="button"
-                class="chip-btn"
+                v-for="m in wsStore.memberList" :key="m.userId"
+                type="button" class="chip-btn"
                 :class="{ selected: form.assigneeIds.includes(m.userId) }"
                 @click="toggleAssignee(m.userId)"
               >{{ m.displayName || m.email }}</button>
@@ -583,12 +583,12 @@ function categoryName(catId: string | undefined) {
     />
 
     <template v-else>
-      <!-- ── Loading ── -->
+      <!-- Loading -->
       <div v-if="taskStore.loading" class="skeleton-list">
         <div v-for="i in 4" :key="i" class="skeleton-card"></div>
       </div>
 
-      <!-- ── Empty state ── -->
+      <!-- Empty -->
       <div v-else-if="!filteredTasks.length" class="empty-state">
         <div class="empty-icon">
           <svg width="24" height="24" fill="none" stroke="currentColor" stroke-width="1.5" viewBox="0 0 24 24">
@@ -602,8 +602,8 @@ function categoryName(catId: string | undefined) {
         <button v-else class="btn-primary" @click="openCreate">最初のタスクを追加</button>
       </div>
 
-      <!-- ── Task list ── -->
-      <ul v-else class="task-list">
+      <!-- Task list -->
+      <ul v-else class="task-list" :class="{ 'bulk-active': showBulkBar }">
         <li
           v-for="task in filteredTasks"
           :key="task.taskId"
@@ -614,7 +614,6 @@ function categoryName(catId: string | undefined) {
           @click="router.push(`/workspaces/${wsId}/tasks/${task.taskId}`)"
           @keydown.enter="router.push(`/workspaces/${wsId}/tasks/${task.taskId}`)"
         >
-          <!-- Select checkbox -->
           <div class="card-check" @click.stop>
             <input
               type="checkbox"
@@ -624,7 +623,6 @@ function categoryName(catId: string | undefined) {
             />
           </div>
 
-          <!-- Priority stripe -->
           <div class="priority-stripe" :style="{ background: PRIORITY_COLORS[task.priority] }"></div>
 
           <div class="task-body">
@@ -644,18 +642,19 @@ function categoryName(catId: string | undefined) {
                 </div>
                 <div class="card-actions" @click.stop>
                   <button class="icon-btn" title="編集" @click="openEdit(task)">
-                    <svg width="13" height="13" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                    <svg width="12" height="12" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
                       <path d="M11 4H4a2 2 0 00-2 2v14a2 2 0 002 2h14a2 2 0 002-2v-7"/>
                       <path d="M18.5 2.5a2.121 2.121 0 013 3L12 15l-4 1 1-4 9.5-9.5z"/>
                     </svg>
                   </button>
                   <button class="icon-btn" title="複製" @click="duplicateTask(task)">
-                    <svg width="13" height="13" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
-                      <rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 01-2-2V4a2 2 0 012-2h9a2 2 0 012 2v1"/>
+                    <svg width="12" height="12" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                      <rect x="9" y="9" width="13" height="13" rx="2"/>
+                      <path d="M5 15H4a2 2 0 01-2-2V4a2 2 0 012-2h9a2 2 0 012 2v1"/>
                     </svg>
                   </button>
                   <button class="icon-btn danger" title="削除" @click="onDelete(task)">
-                    <svg width="13" height="13" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                    <svg width="12" height="12" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
                       <polyline points="3 6 5 6 21 6"/>
                       <path d="M19 6v14a2 2 0 01-2 2H7a2 2 0 01-2-2V6m3 0V4a1 1 0 011-1h4a1 1 0 011 1v2"/>
                     </svg>
@@ -664,19 +663,17 @@ function categoryName(catId: string | undefined) {
               </div>
             </div>
 
-            <p v-if="task.description" class="task-desc">{{ task.description }}</p>
-
             <div class="task-meta">
               <span v-if="task.dueDate" class="meta-tag" :class="{ overdue: isOverdue(task.dueDate) }">
-                <svg width="11" height="11" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                <svg width="10" height="10" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
                   <rect x="3" y="4" width="18" height="18" rx="2"/><line x1="16" y1="2" x2="16" y2="6"/>
                   <line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/>
                 </svg>
                 {{ formatDate(task.dueDate) }}
-                <span v-if="isOverdue(task.dueDate)" class="overdue-badge">期限超過</span>
+                <span v-if="isOverdue(task.dueDate)" class="overdue-badge">超過</span>
               </span>
               <span v-if="task.reminderAt" class="meta-tag reminder-tag">
-                <svg width="11" height="11" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                <svg width="10" height="10" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
                   <path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"/>
                   <path d="M13.73 21a2 2 0 0 1-3.46 0"/>
                 </svg>
@@ -687,8 +684,10 @@ function categoryName(catId: string | undefined) {
                 {{ PRIORITY_LABELS[task.priority] }}
               </span>
               <span v-if="categoryName(task.categoryId)" class="cat-tag">{{ categoryName(task.categoryId) }}</span>
-              <span v-for="tag in (task.tags ?? [])" :key="tag.tagId" class="tag-chip" :style="{ background: tag.color }">{{ tag.name }}</span>
-              <span v-for="a in (task.assignees ?? [])" :key="a.userId" class="assignee-chip">{{ a.displayName }}</span>
+              <span v-for="tag in (task.tags ?? []).slice(0,3)" :key="tag.tagId" class="tag-chip" :style="{ background: tag.color }">{{ tag.name }}</span>
+              <span v-for="a in (task.assignees ?? []).slice(0,2)" :key="a.userId" class="assignee-avatar" :title="a.displayName">
+                {{ (a.displayName || a.email).slice(0,1).toUpperCase() }}
+              </span>
             </div>
           </div>
         </li>
@@ -700,12 +699,12 @@ function categoryName(catId: string | undefined) {
 <style scoped>
 .page { max-width: 960px; }
 
-/* ── Page header ── */
+/* ── Header ── */
 .page-header {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  margin-bottom: 1.25rem;
+  margin-bottom: 1rem;
   gap: 1rem;
 }
 .header-left { display: flex; align-items: center; gap: 0.75rem; min-width: 0; }
@@ -723,7 +722,7 @@ function categoryName(catId: string | undefined) {
 .ws-badge {
   display: inline-flex;
   align-items: center;
-  gap: 0.375rem;
+  gap: 0.35rem;
   font-size: 0.7rem;
   font-weight: 500;
   color: var(--color-text-muted);
@@ -733,9 +732,8 @@ function categoryName(catId: string | undefined) {
   white-space: nowrap;
   flex-shrink: 0;
 }
-.ws-dot { width: 6px; height: 6px; border-radius: 50%; background: var(--color-text-muted); }
+.ws-dot { width: 6px; height: 6px; border-radius: 50%; background: currentColor; }
 .ws-badge.connected { color: var(--success); background: var(--success-light); }
-.ws-badge.connected .ws-dot { background: var(--success); }
 
 /* View toggle */
 .view-toggle {
@@ -762,34 +760,128 @@ function categoryName(catId: string | undefined) {
 .toggle-btn:hover { color: var(--color-heading); }
 .toggle-btn.active { background: var(--color-background-soft); color: var(--accent); box-shadow: var(--shadow-sm); }
 
-/* ── Filter bar ── */
-.filter-bar {
+/* ── Toolbar ── */
+.toolbar {
   display: flex;
-  flex-direction: column;
-  gap: 0.625rem;
-  padding: 0.875rem 1rem;
-  background: var(--color-background-soft);
-  border: 1px solid var(--color-border);
-  border-radius: var(--radius-lg);
-  margin-bottom: 0.75rem;
+  align-items: center;
+  gap: 0.5rem;
+  margin-bottom: 0.5rem;
 }
-.search-wrap { position: relative; display: flex; align-items: center; }
-.search-icon { position: absolute; left: 0.625rem; color: var(--color-text-muted); pointer-events: none; }
+
+.search-wrap {
+  flex: 1;
+  position: relative;
+  display: flex;
+  align-items: center;
+  min-width: 0;
+}
+.search-icon { position: absolute; left: 0.625rem; color: var(--color-text-muted); pointer-events: none; flex-shrink: 0; }
 .search-input {
   width: 100%;
   height: 34px;
-  padding: 0 0.75rem 0 2rem;
+  padding: 0 2rem 0 2rem;
   border: 1.5px solid var(--color-border);
   border-radius: var(--radius-md);
-  background: var(--color-background);
+  background: var(--color-background-soft);
   color: var(--color-heading);
   font-size: 0.8375rem;
-  transition: border-color 0.15s;
+  font-family: inherit;
+  transition: border-color 0.15s, box-shadow 0.15s;
 }
 .search-input::placeholder { color: var(--color-text-muted); }
-.search-input:focus { outline: none; border-color: var(--accent); }
+.search-input:focus { outline: none; border-color: var(--accent); box-shadow: 0 0 0 3px rgba(91,95,222,0.10); }
+.search-clear {
+  position: absolute;
+  right: 0.5rem;
+  width: 20px;
+  height: 20px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: var(--color-background-mute);
+  border: none;
+  border-radius: var(--radius-sm);
+  color: var(--color-text-muted);
+  cursor: pointer;
+  transition: all 0.1s;
+}
+.search-clear:hover { background: var(--color-border); color: var(--color-heading); }
 
-.filter-selects { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem; }
+.filter-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  height: 34px;
+  padding: 0 0.75rem;
+  background: var(--color-background-soft);
+  border: 1.5px solid var(--color-border);
+  border-radius: var(--radius-md);
+  font-size: 0.8rem;
+  font-weight: 500;
+  font-family: inherit;
+  color: var(--color-text);
+  cursor: pointer;
+  transition: all 0.12s;
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+.filter-toggle:hover { border-color: var(--accent-border, #c5c7f5); color: var(--accent); }
+.filter-toggle.active { border-color: var(--accent); color: var(--accent); background: var(--accent-light); }
+.filter-badge {
+  min-width: 16px;
+  height: 16px;
+  padding: 0 4px;
+  background: var(--accent);
+  color: #fff;
+  border-radius: var(--radius-full);
+  font-size: 0.65rem;
+  font-weight: 700;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.toolbar-right {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  flex-shrink: 0;
+}
+.select-all-wrap { display: flex; align-items: center; }
+.select-all-cb { accent-color: var(--accent); cursor: pointer; width: 14px; height: 14px; }
+.results-count { font-size: 0.8125rem; white-space: nowrap; }
+.count-num { font-weight: 600; color: var(--color-heading); }
+.count-sep { color: var(--color-text-muted); font-weight: 400; }
+.clear-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25rem;
+  font-size: 0.75rem;
+  font-weight: 500;
+  color: var(--color-text-muted);
+  background: none;
+  border: none;
+  cursor: pointer;
+  padding: 0.2rem 0.375rem;
+  border-radius: var(--radius-sm);
+  transition: all 0.1s;
+  font-family: inherit;
+}
+.clear-btn:hover { background: var(--danger-light); color: var(--danger); }
+
+/* ── Filter panel ── */
+.filter-panel {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+  padding: 0.625rem 0.875rem;
+  background: var(--color-background-soft);
+  border: 1.5px solid var(--accent-border, #c5c7f5);
+  border-radius: var(--radius-lg);
+  margin-bottom: 0.625rem;
+}
+
 .filter-select {
   height: 30px;
   padding: 0 0.5rem;
@@ -798,7 +890,9 @@ function categoryName(catId: string | undefined) {
   background: var(--color-background);
   color: var(--color-text);
   font-size: 0.775rem;
+  font-family: inherit;
   cursor: pointer;
+  transition: border-color 0.12s;
 }
 .filter-select:focus { outline: none; border-color: var(--accent); }
 
@@ -810,45 +904,33 @@ function categoryName(catId: string | undefined) {
   font-weight: 500;
   color: var(--color-text);
   cursor: pointer;
-  padding: 0 0.25rem;
   white-space: nowrap;
 }
 .my-tasks-toggle input[type="checkbox"] { accent-color: var(--accent); }
 
-/* ── Results bar ── */
-.results-bar {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  margin-bottom: 0.75rem;
+.filter-slide-enter-active, .filter-slide-leave-active {
+  transition: all 0.2s ease;
+  overflow: hidden;
 }
-.results-left { display: flex; align-items: center; gap: 0.5rem; }
-.select-all-check input { accent-color: var(--accent); cursor: pointer; }
-.results-count { font-size: 0.8125rem; font-weight: 600; color: var(--color-heading); }
-.results-total { font-weight: 400; color: var(--color-text-muted); }
-.clear-filters {
-  display: inline-flex;
-  align-items: center;
-  gap: 0.3rem;
-  font-size: 0.75rem;
-  color: var(--color-text);
-  background: none;
-  border: none;
-  cursor: pointer;
-  padding: 0;
+.filter-slide-enter-from, .filter-slide-leave-to {
+  opacity: 0;
+  max-height: 0;
+  margin-bottom: 0;
+  padding-top: 0;
+  padding-bottom: 0;
 }
-.clear-filters:hover { color: var(--danger); }
+.filter-slide-enter-to, .filter-slide-leave-from { opacity: 1; max-height: 100px; }
 
 /* ── Bulk bar ── */
 .bulk-bar {
   display: flex;
   align-items: center;
   gap: 0.5rem;
-  padding: 0.625rem 0.875rem;
+  padding: 0.5rem 0.875rem;
   background: var(--accent-light);
   border: 1.5px solid var(--accent-border);
   border-radius: var(--radius-lg);
-  margin-bottom: 0.75rem;
+  margin-bottom: 0.625rem;
   flex-wrap: wrap;
 }
 .bulk-count { font-size: 0.8125rem; font-weight: 600; color: var(--accent); flex-shrink: 0; }
@@ -860,6 +942,7 @@ function categoryName(catId: string | undefined) {
   background: var(--color-background-soft);
   color: var(--color-text);
   font-size: 0.775rem;
+  font-family: inherit;
 }
 
 .bulk-slide-enter-active, .bulk-slide-leave-active { transition: all 0.2s ease; overflow: hidden; }
@@ -869,7 +952,7 @@ function categoryName(catId: string | undefined) {
 /* ── Skeleton ── */
 .skeleton-list { display: flex; flex-direction: column; gap: 0.5rem; }
 .skeleton-card {
-  height: 76px;
+  height: 64px;
   background: linear-gradient(90deg, #e8eaf0 25%, #f0f2f8 50%, #e8eaf0 75%);
   background-size: 200% 100%;
   animation: shimmer 1.4s infinite;
@@ -904,7 +987,7 @@ function categoryName(catId: string | undefined) {
 .empty-desc { font-size: 0.8125rem; color: var(--color-text); margin-bottom: 0.375rem; }
 
 /* ── Task list ── */
-.task-list { list-style: none; padding: 0; margin: 0; display: flex; flex-direction: column; gap: 0.5rem; }
+.task-list { list-style: none; padding: 0; margin: 0; display: flex; flex-direction: column; gap: 0.375rem; }
 
 .task-card {
   display: flex;
@@ -913,20 +996,34 @@ function categoryName(catId: string | undefined) {
   border: 1px solid var(--color-border);
   border-radius: var(--radius-lg);
   cursor: pointer;
-  transition: border-color 0.15s, box-shadow 0.15s, transform 0.1s;
-  box-shadow: var(--shadow-sm);
+  transition: border-color 0.15s, box-shadow 0.15s, background 0.15s;
   overflow: hidden;
 }
-.task-card:hover { border-color: var(--accent-border); box-shadow: var(--shadow-md); transform: translateY(-1px); }
+.task-card:hover {
+  border-color: var(--accent-border, #c5c7f5);
+  box-shadow: var(--shadow-md);
+  background: var(--color-background);
+}
 .task-card.selected { border-color: var(--accent); background: var(--accent-light); }
 .task-card:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 
-/* Checkbox */
+/* Checkbox: hidden until hover or bulk-active */
 .card-check {
   display: flex;
   align-items: center;
   padding: 0 0.25rem 0 0.625rem;
   flex-shrink: 0;
+  opacity: 0;
+  transition: opacity 0.1s;
+  width: 0;
+  overflow: hidden;
+}
+.task-card:hover .card-check,
+.task-card.selected .card-check,
+.bulk-active .card-check {
+  opacity: 1;
+  width: auto;
+  overflow: visible;
 }
 .card-check input[type="checkbox"] { accent-color: var(--accent); cursor: pointer; width: 14px; height: 14px; }
 
@@ -935,12 +1032,13 @@ function categoryName(catId: string | undefined) {
 .task-body {
   flex: 1;
   min-width: 0;
-  padding: 0.75rem 0.875rem;
+  padding: 0.625rem 0.75rem;
   display: flex;
   flex-direction: column;
-  gap: 0.375rem;
+  gap: 0.3rem;
 }
-.task-top { display: flex; align-items: flex-start; gap: 0.625rem; }
+
+.task-top { display: flex; align-items: center; gap: 0.5rem; }
 .task-title {
   flex: 1;
   min-width: 0;
@@ -948,13 +1046,11 @@ function categoryName(catId: string | undefined) {
   font-weight: 600;
   color: var(--color-heading);
   line-height: 1.4;
+  white-space: nowrap;
   overflow: hidden;
-  display: -webkit-box;
-  -webkit-line-clamp: 2;
-  line-clamp: 2;
-  -webkit-box-orient: vertical;
+  text-overflow: ellipsis;
 }
-.task-right { display: flex; align-items: center; gap: 0.375rem; flex-shrink: 0; }
+.task-right { display: flex; align-items: center; gap: 0.25rem; flex-shrink: 0; }
 
 /* Status chip overlay */
 .status-wrap { position: relative; flex-shrink: 0; }
@@ -963,7 +1059,7 @@ function categoryName(catId: string | undefined) {
   align-items: center;
   font-size: 0.7rem;
   font-weight: 600;
-  padding: 0.2rem 0.5rem;
+  padding: 0.175rem 0.45rem;
   border-radius: var(--radius-full);
   white-space: nowrap;
   user-select: none;
@@ -971,56 +1067,72 @@ function categoryName(catId: string | undefined) {
 }
 .status-overlay { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; cursor: pointer; font-size: 0; }
 
-/* Action buttons */
-.card-actions { display: flex; align-items: center; gap: 2px; }
+/* Action buttons: hidden until hover */
+.card-actions {
+  display: flex;
+  align-items: center;
+  gap: 1px;
+  opacity: 0;
+  transition: opacity 0.1s;
+}
+.task-card:hover .card-actions,
+.task-card.selected .card-actions { opacity: 1; }
+
 .icon-btn {
   display: flex;
   align-items: center;
   justify-content: center;
-  width: 26px;
-  height: 26px;
+  width: 24px;
+  height: 24px;
   background: transparent;
-  border: 1px solid transparent;
+  border: none;
   border-radius: var(--radius-sm);
   color: var(--color-text-muted);
   cursor: pointer;
-  transition: all 0.12s;
+  transition: all 0.1s;
   padding: 0;
 }
-.icon-btn:hover { background: var(--color-background-mute); border-color: var(--color-border); color: var(--color-heading); }
-.icon-btn.danger:hover { background: var(--danger-light); border-color: rgba(239,68,68,0.3); color: var(--danger); }
-
-/* Description */
-.task-desc {
-  font-size: 0.8rem;
-  color: var(--color-text);
-  margin: 0;
-  overflow: hidden;
-  display: -webkit-box;
-  -webkit-line-clamp: 2;
-  line-clamp: 2;
-  -webkit-box-orient: vertical;
-  line-height: 1.5;
-}
+.icon-btn:hover { background: var(--color-background-mute); color: var(--color-heading); }
+.icon-btn.danger:hover { background: var(--danger-light); color: var(--danger); }
 
 /* Meta */
-.task-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 0.375rem; margin-top: 0.125rem; }
+.task-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 0.3rem; }
 .meta-tag {
   display: inline-flex;
   align-items: center;
-  gap: 0.25rem;
-  font-size: 0.75rem;
-  color: var(--color-text);
+  gap: 0.2rem;
+  font-size: 0.7rem;
+  color: var(--color-text-muted);
 }
 .meta-tag.overdue { color: var(--danger); }
-.overdue-badge { font-size: 0.65rem; font-weight: 600; padding: 0.1rem 0.35rem; background: var(--danger); color: #fff; border-radius: var(--radius-full); }
+.overdue-badge {
+  font-size: 0.6rem;
+  font-weight: 700;
+  padding: 0.05rem 0.3rem;
+  background: var(--danger);
+  color: #fff;
+  border-radius: var(--radius-full);
+}
 .reminder-tag { color: var(--accent); }
 
-.priority-tag { display: inline-flex; align-items: center; gap: 0.3rem; font-size: 0.75rem; font-weight: 600; }
-.priority-dot { width: 6px; height: 6px; border-radius: 50%; flex-shrink: 0; }
-.cat-tag { font-size: 0.7rem; font-weight: 500; padding: 0.15rem 0.45rem; background: #f5f3ff; color: #7c3aed; border-radius: var(--radius-sm); }
-.tag-chip { font-size: 0.675rem; font-weight: 600; padding: 0.15rem 0.45rem; border-radius: var(--radius-full); color: #fff; }
-.assignee-chip { font-size: 0.7rem; font-weight: 500; padding: 0.15rem 0.45rem; background: var(--color-background-mute); border: 1px solid var(--color-border); color: var(--color-text); border-radius: var(--radius-full); }
+.priority-tag { display: inline-flex; align-items: center; gap: 0.25rem; font-size: 0.7rem; font-weight: 600; }
+.priority-dot { width: 5px; height: 5px; border-radius: 50%; flex-shrink: 0; }
+.cat-tag { font-size: 0.675rem; font-weight: 500; padding: 0.1rem 0.375rem; background: #f5f3ff; color: #7c3aed; border-radius: var(--radius-sm); }
+.tag-chip { font-size: 0.65rem; font-weight: 600; padding: 0.1rem 0.375rem; border-radius: var(--radius-full); color: #fff; }
+.assignee-avatar {
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  background: var(--accent-light);
+  color: var(--accent);
+  font-size: 0.65rem;
+  font-weight: 700;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border: 1.5px solid var(--accent-border, #c5c7f5);
+  flex-shrink: 0;
+}
 
 /* ── Modal ── */
 .modal-backdrop {
@@ -1060,13 +1172,13 @@ function categoryName(catId: string | undefined) {
   display: flex; align-items: center; justify-content: center;
   background: none; border: none;
   color: var(--color-text); border-radius: var(--radius-md);
-  cursor: pointer;
+  cursor: pointer; transition: background 0.1s;
 }
 .modal-close:hover { background: var(--color-background-mute); }
 .modal-body { padding: 1.25rem 1.5rem; overflow-y: auto; display: flex; flex-direction: column; gap: 0.875rem; flex: 1; }
 .modal-footer { padding: 0.875rem 1.5rem; display: flex; justify-content: flex-end; gap: 0.5rem; border-top: 1px solid var(--color-border); flex-shrink: 0; }
 
-/* ── Template dropdown ── */
+/* Template dropdown */
 .template-wrap { position: relative; }
 .template-dropdown {
   position: absolute;
@@ -1083,42 +1195,24 @@ function categoryName(catId: string | undefined) {
 .template-list { padding: 0.375rem 0; border-bottom: 1px solid var(--color-border); }
 .template-item { display: flex; align-items: center; }
 .template-name {
-  flex: 1;
-  padding: 0.4rem 0.875rem;
-  background: none;
-  border: none;
-  text-align: left;
-  font-size: 0.8125rem;
-  color: var(--color-heading);
-  cursor: pointer;
-  font-family: inherit;
+  flex: 1; padding: 0.4rem 0.875rem;
+  background: none; border: none; text-align: left;
+  font-size: 0.8125rem; color: var(--color-heading); cursor: pointer; font-family: inherit;
 }
 .template-name:hover { background: var(--color-background-mute); }
-.template-del {
-  padding: 0 0.625rem;
-  background: none;
-  border: none;
-  color: var(--color-text-muted);
-  cursor: pointer;
-  font-size: 0.875rem;
-}
+.template-del { padding: 0 0.625rem; background: none; border: none; color: var(--color-text-muted); cursor: pointer; font-size: 0.875rem; }
 .template-del:hover { color: var(--danger); }
 .template-empty { font-size: 0.8rem; color: var(--color-text-muted); padding: 0.625rem 0.875rem; }
-.template-save { display: flex; gap: 0.375rem; padding: 0.5rem 0.5rem; }
+.template-save { display: flex; gap: 0.375rem; padding: 0.5rem; }
 .template-input {
-  flex: 1;
-  height: 28px;
-  padding: 0 0.5rem;
-  border: 1.5px solid var(--color-border);
-  border-radius: var(--radius-md);
-  background: var(--color-background);
-  color: var(--color-heading);
-  font-size: 0.775rem;
-  font-family: inherit;
+  flex: 1; height: 28px; padding: 0 0.5rem;
+  border: 1.5px solid var(--color-border); border-radius: var(--radius-md);
+  background: var(--color-background); color: var(--color-heading);
+  font-size: 0.775rem; font-family: inherit;
 }
 .template-input:focus { outline: none; border-color: var(--accent); }
 
-/* ── Form fields ── */
+/* Form fields */
 .field { display: flex; flex-direction: column; gap: 0.3rem; }
 .field label { font-size: 0.8rem; font-weight: 600; color: var(--color-heading); }
 .field-hint { font-size: 0.7rem; font-weight: 400; color: var(--color-text-muted); }
@@ -1133,7 +1227,9 @@ function categoryName(catId: string | undefined) {
   font-family: inherit;
   transition: border-color 0.15s;
 }
-.field input:focus, .field textarea:focus, .field select:focus { outline: none; border-color: var(--accent); box-shadow: 0 0 0 3px rgba(91,95,222,0.10); }
+.field input:focus, .field textarea:focus, .field select:focus {
+  outline: none; border-color: var(--accent); box-shadow: 0 0 0 3px rgba(91,95,222,0.10);
+}
 .field textarea { resize: vertical; min-height: 72px; }
 .field-row { display: grid; grid-template-columns: 1fr 1fr; gap: 0.75rem; }
 
@@ -1153,7 +1249,7 @@ function categoryName(catId: string | undefined) {
 .chip-btn:hover { border-color: var(--accent); color: var(--accent); }
 .chip-btn.selected { color: #fff; border-color: var(--accent); background: var(--accent); }
 
-/* ── Buttons ── */
+/* Buttons */
 .btn-primary {
   display: inline-flex;
   align-items: center;
@@ -1168,11 +1264,12 @@ function categoryName(catId: string | undefined) {
   font-size: 0.8375rem;
   font-weight: 600;
   cursor: pointer;
-  transition: background 0.15s;
+  transition: opacity 0.15s;
   box-shadow: 0 1px 4px rgba(91,95,222,0.25);
   white-space: nowrap;
+  font-family: inherit;
 }
-.btn-primary:hover:not(:disabled) { background: var(--accent-hover); }
+.btn-primary:hover:not(:disabled) { opacity: 0.88; }
 .btn-primary:disabled { opacity: 0.5; cursor: not-allowed; }
 .btn-primary.sm { height: 28px; font-size: 0.775rem; padding: 0 0.625rem; }
 
@@ -1191,6 +1288,7 @@ function categoryName(catId: string | undefined) {
   cursor: pointer;
   transition: all 0.12s;
   white-space: nowrap;
+  font-family: inherit;
 }
 .btn-ghost:hover { background: var(--color-background-mute); }
 .btn-ghost.sm { height: 28px; font-size: 0.775rem; padding: 0 0.625rem; }
@@ -1210,6 +1308,7 @@ function categoryName(catId: string | undefined) {
   cursor: pointer;
   transition: all 0.12s;
   white-space: nowrap;
+  font-family: inherit;
 }
 .btn-danger-ghost:hover { background: var(--danger-light); border-color: var(--danger); }
 .btn-danger-ghost.sm { height: 28px; font-size: 0.775rem; padding: 0 0.625rem; }
@@ -1218,7 +1317,7 @@ function categoryName(catId: string | undefined) {
 
 @media (max-width: 640px) {
   .field-row { grid-template-columns: 1fr; }
-  .filter-selects { gap: 0.375rem; }
-  .header-right { gap: 0.375rem; }
+  .toolbar { flex-wrap: wrap; }
+  .toolbar-right { order: -1; width: 100%; justify-content: flex-end; }
 }
 </style>
