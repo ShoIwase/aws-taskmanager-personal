@@ -1,0 +1,3 @@
+-r requirements.txt
+pytest==8.3.5
+moto[dynamodb,cognitoidentityprovider,s3]==5.1.0
