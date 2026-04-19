@@ -128,7 +128,7 @@ function isOverdue(ts: number | undefined) {
                 <span class="task-title">{{ task.title }}</span>
                 <span
                   class="status-chip"
-                  :style="STATUS_STYLES[task.status] ? { background: STATUS_STYLES[task.status].bg, color: STATUS_STYLES[task.status].color } : {}"
+                  :style="STATUS_STYLES[task.status] ? { background: STATUS_STYLES[task.status]!.bg, color: STATUS_STYLES[task.status]!.color } : {}"
                 >{{ STATUS_LABELS[task.status] ?? task.status }}</span>
               </div>
 
