@@ -8,6 +8,19 @@ Parameters:
     Default: prod
     Description: Environment name
 
+  CustomDomain:
+    Type: String
+    Default: ''
+    Description: Custom domain name (e.g. taskmanager.bar504.net). Leave empty to use CloudFront default domain.
+
+  AcmCertificateArn:
+    Type: String
+    Default: ''
+    Description: ARN of ACM certificate in us-east-1 for the custom domain. Required when CustomDomain is set.
+
+Conditions:
+  HasCustomDomain: !Not [!Equals [!Ref AcmCertificateArn, '']]
+
 Resources:
   # === S3 Bucket (Frontend) ===
   FrontendBucket:
@@ -78,7 +91,7 @@ Resources:
             Protection: true
             Override: true                    # X-XSS-Protection: 1; mode=block
           ContentSecurityPolicy:
-            ContentSecurityPolicy: "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self'; connect-src 'self' https://*.execute-api.ap-northeast-1.amazonaws.com wss://*.execute-api.ap-northeast-1.amazonaws.com; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none';"
+            ContentSecurityPolicy: "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; img-src 'self' data:; font-src 'self' https://fonts.gstatic.com; connect-src 'self' https://*.execute-api.ap-northeast-1.amazonaws.com wss://*.execute-api.ap-northeast-1.amazonaws.com; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none';"
             Override: true
         CustomHeadersConfig:
           Items:
@@ -93,6 +106,16 @@ Resources:
       DistributionConfig:
         Enabled: true
         DefaultRootObject: index.html
+        Aliases: !If
+          - HasCustomDomain
+          - [!Ref CustomDomain]
+          - !Ref AWS::NoValue
+        ViewerCertificate: !If
+          - HasCustomDomain
+          - AcmCertificateArn: !Ref AcmCertificateArn
+            SslSupportMethod: sni-only
+            MinimumProtocolVersion: TLSv1.2_2021
+          - CloudFrontDefaultCertificate: true
         Origins:
           - Id: S3Origin
             DomainName: !GetAtt FrontendBucket.RegionalDomainName
@@ -471,6 +494,15 @@ Outputs:
     Value: !GetAtt CloudFrontDistribution.DomainName
     Export:
       Name: TaskManagerCloudFrontDomainName
+
+  FrontendDomain:
+    Description: Effective frontend domain (custom domain if set, otherwise CloudFront default)
+    Value: !If
+      - HasCustomDomain
+      - !Ref CustomDomain
+      - !GetAtt CloudFrontDistribution.DomainName
+    Export:
+      Name: TaskManagerFrontendDomain
 
   CloudFrontDistributionId:
     Description: ID of the CloudFront Distribution
