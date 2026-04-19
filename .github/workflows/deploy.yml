@@ -105,10 +105,12 @@ jobs:
             --template-file infrastructure/base-infrastructure.yaml \
             --stack-name TaskManager-Base \
             --capabilities CAPABILITY_IAM CAPABILITY_NAMED_IAM \
+            --no-fail-on-empty-changeset \
             --parameter-overrides \
               EnvironmentName=prod \
               CustomDomain=taskmanager.bar504.net \
-              AcmCertificateArn=${{ secrets.ACM_CERTIFICATE_ARN }}
+              AcmCertificateArn=${{ secrets.ACM_CERTIFICATE_ARN }} \
+              HostedZoneId=${{ secrets.ROUTE53_HOSTED_ZONE_ID }}
 
       - name: Get CloudFormation outputs
         id: get-outputs
