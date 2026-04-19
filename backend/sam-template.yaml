@@ -37,7 +37,7 @@ Globals:
         COMMENTS_TABLE:           !ImportValue CommentsTableName
         NOTIFICATIONS_TABLE:      !ImportValue NotificationsTableName
         DISCORD_SETTINGS_TABLE:   !ImportValue DiscordSettingsTableName
-        CLOUDFRONT_DOMAIN:        !ImportValue TaskManagerCloudFrontDomainName
+        CLOUDFRONT_DOMAIN:        !ImportValue TaskManagerFrontendDomain
 
 Resources:
 
@@ -55,7 +55,7 @@ Resources:
         AllowHeaders: "'Authorization,Content-Type'"
         AllowOrigin: !Sub
           - "'https://${Domain}'"
-          - Domain: !ImportValue TaskManagerCloudFrontDomainName
+          - Domain: !ImportValue TaskManagerFrontendDomain
       Auth:
         DefaultAuthorizer: CognitoAuthorizer
         Authorizers:
