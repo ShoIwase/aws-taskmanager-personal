@@ -1,9 +1,8 @@
-import { describe, it, expect, vi, beforeEach } from 'vitest'
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { mount, flushPromises } from '@vue/test-utils'
 import { setActivePinia, createPinia } from 'pinia'
 import { createRouter, createMemoryHistory } from 'vue-router'
 import WorkspacesView from '../WorkspacesView.vue'
-import { useWorkspaceStore } from '@/stores/workspace'
 import type { Workspace } from '@/api/types'
 
 vi.mock('@/api/client', () => ({
@@ -45,6 +44,7 @@ const makeWs = (overrides: Partial<Workspace> = {}): Workspace => ({
 
 function mountView() {
   return mount(WorkspacesView, {
+    attachTo: document.body,
     global: { plugins: [createPinia(), router] },
   })
 }
@@ -55,11 +55,17 @@ describe('WorkspacesView', () => {
     vi.clearAllMocks()
   })
 
+  afterEach(() => {
+    // Clean up Teleport content from document.body
+    document.querySelectorAll('.modal-backdrop').forEach(el => el.remove())
+  })
+
   it('shows empty state when no workspaces', async () => {
     vi.mocked(client.workspaces.list).mockResolvedValueOnce({ workspaces: [] })
     const wrapper = mountView()
     await flushPromises()
-    expect(wrapper.text()).toContain('まだワークスペースがありません')
+    expect(wrapper.text()).toContain('ワークスペースがありません')
+    wrapper.unmount()
   })
 
   it('renders workspace cards', async () => {
@@ -72,6 +78,7 @@ describe('WorkspacesView', () => {
     await flushPromises()
     expect(wrapper.text()).toContain('Alpha')
     expect(wrapper.text()).toContain('Beta')
+    wrapper.unmount()
   })
 
   it('shows delete button only for owner', async () => {
@@ -83,29 +90,32 @@ describe('WorkspacesView', () => {
     const wrapper = mountView()
     await flushPromises()
 
-    const deleteButtons = wrapper.findAll('button.btn-danger')
+    // Delete button: class="action-link danger" and aria-label contains workspace name
+    const deleteButtons = wrapper.findAll('.action-link.danger')
     expect(deleteButtons).toHaveLength(1)
     expect(deleteButtons[0]!.attributes('aria-label')).toContain('Alpha')
+    wrapper.unmount()
   })
 
-  it('create form is hidden initially', async () => {
+  it('create modal is hidden initially', async () => {
     vi.mocked(client.workspaces.list).mockResolvedValueOnce({ workspaces: [] })
     const wrapper = mountView()
     await flushPromises()
-    expect(wrapper.find('.create-form').exists()).toBe(false)
+    expect(document.querySelector('.modal')).toBeNull()
+    wrapper.unmount()
   })
 
-  it('+ 新規作成 toggles create form', async () => {
+  it('+ 新規作成 opens modal', async () => {
     vi.mocked(client.workspaces.list).mockResolvedValueOnce({ workspaces: [] })
     const wrapper = mountView()
     await flushPromises()
 
     const createBtn = wrapper.find('button.btn-primary')
     await createBtn.trigger('click')
-    expect(wrapper.find('.create-form').exists()).toBe(true)
+    await flushPromises()
 
-    await createBtn.trigger('click')
-    expect(wrapper.find('.create-form').exists()).toBe(false)
+    expect(document.querySelector('.modal')).not.toBeNull()
+    wrapper.unmount()
   })
 
   it('create button is disabled when name is empty', async () => {
@@ -113,11 +123,12 @@ describe('WorkspacesView', () => {
     const wrapper = mountView()
     await flushPromises()
 
-    // Open form
     await wrapper.find('button.btn-primary').trigger('click')
+    await flushPromises()
 
-    const submitBtn = wrapper.find('.form-actions .btn-primary')
-    expect(submitBtn.attributes('disabled')).toBeDefined()
+    const submitBtn = document.querySelector<HTMLButtonElement>('.modal-footer .btn-primary')
+    expect(submitBtn?.disabled).toBe(true)
+    wrapper.unmount()
   })
 
   it('form submission calls wsStore.create', async () => {
@@ -130,11 +141,20 @@ describe('WorkspacesView', () => {
     await flushPromises()
 
     await wrapper.find('button.btn-primary').trigger('click')
-    await wrapper.find('#ws-name').setValue('New WS')
-    await wrapper.find('.form-actions .btn-primary').trigger('click')
+    await flushPromises()
+
+    const nameInput = document.querySelector<HTMLInputElement>('#ws-name')
+    expect(nameInput).not.toBeNull()
+    nameInput!.value = 'New WS'
+    nameInput!.dispatchEvent(new Event('input'))
+    await flushPromises()
+
+    const submitBtn = document.querySelector<HTMLButtonElement>('.modal-footer .btn-primary')
+    submitBtn!.click()
     await flushPromises()
 
     expect(client.workspaces.create).toHaveBeenCalledWith({ name: 'New WS', description: '' })
+    wrapper.unmount()
   })
 
   it('create form shows error on failure', async () => {
@@ -145,34 +165,42 @@ describe('WorkspacesView', () => {
     await flushPromises()
 
     await wrapper.find('button.btn-primary').trigger('click')
-    await wrapper.find('#ws-name').setValue('Fail WS')
-    await wrapper.find('.form-actions .btn-primary').trigger('click')
     await flushPromises()
 
-    expect(wrapper.find('.error-msg').exists()).toBe(true)
-    expect(wrapper.find('.error-msg').text()).toContain('Server error')
+    const nameInput = document.querySelector<HTMLInputElement>('#ws-name')
+    nameInput!.value = 'Fail WS'
+    nameInput!.dispatchEvent(new Event('input'))
+    await flushPromises()
+
+    document.querySelector<HTMLButtonElement>('.modal-footer .btn-primary')!.click()
+    await flushPromises()
+
+    const errorBox = document.querySelector('.error-box')
+    expect(errorBox).not.toBeNull()
+    expect(errorBox!.textContent).toContain('Server error')
+    wrapper.unmount()
   })
 
-  it('form name input has correct accessibility attributes', async () => {
+  it('form name input has label', async () => {
     vi.mocked(client.workspaces.list).mockResolvedValueOnce({ workspaces: [] })
     const wrapper = mountView()
     await flushPromises()
 
     await wrapper.find('button.btn-primary').trigger('click')
+    await flushPromises()
 
-    const nameInput = wrapper.find('#ws-name')
-    expect(nameInput.exists()).toBe(true)
-    // label for should match
-    const label = wrapper.find('label[for="ws-name"]')
-    expect(label.exists()).toBe(true)
+    expect(document.querySelector('#ws-name')).not.toBeNull()
+    expect(document.querySelector('label[for="ws-name"]')).not.toBeNull()
+    wrapper.unmount()
   })
 
-  it('role badge is displayed per workspace', async () => {
+  it('role chip is displayed per workspace', async () => {
     vi.mocked(client.workspaces.list).mockResolvedValueOnce({
       workspaces: [makeWs({ role: 'admin' })],
     })
     const wrapper = mountView()
     await flushPromises()
-    expect(wrapper.find('.role-badge').text()).toBe('admin')
+    expect(wrapper.find('.role-chip').text()).toBe('管理者')
+    wrapper.unmount()
   })
 })

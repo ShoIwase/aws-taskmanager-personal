@@ -66,6 +66,7 @@ def cognito_env():
         import routes.auth as auth_mod
         common_mod.COGNITO_USER_POOL_ID = pool_id
         common_mod.COGNITO_CLIENT_ID    = client_id
+        auth_mod.COGNITO_USER_POOL_ID   = pool_id
         auth_mod.COGNITO_CLIENT_ID      = client_id
         # Re-point the cognito client to the fresh pool
         common_mod.cognito = boto3.client('cognito-idp', region_name='us-east-1')
