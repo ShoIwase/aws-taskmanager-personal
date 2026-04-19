@@ -39,7 +39,7 @@ async function onSubmit() {
           <div class="success-box">
             <div class="success-icon">✓</div>
             <h2>登録完了！</h2>
-            <p>確認メールをご確認ください。メール内のリンクをクリックすると、ログインできます。</p>
+            <p>アカウントが作成されました。そのままログインできます。</p>
             <RouterLink to="/login" class="btn-submit">ログインへ進む</RouterLink>
           </div>
         </template>
