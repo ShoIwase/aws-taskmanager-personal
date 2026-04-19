@@ -92,11 +92,8 @@ async function request<T>(
   })
 
   if (resp.status === 401 && retry) {
-    if (!_refreshing) {
-      _refreshing = refreshTokens().finally(() => { _refreshing = null })
-    }
     try {
-      await _refreshing
+      await refreshTokens()
       return request<T>(method, path, body, false)
     } catch {
       clearTokens()
@@ -117,11 +114,16 @@ async function request<T>(
   return resp.json() as Promise<T>
 }
 
+// Deduplicates concurrent refresh calls — any caller awaits the same in-flight request
 async function refreshTokens(): Promise<void> {
-  const rt = getRefreshToken()
-  if (!rt) throw new Error('No refresh token')
-  const data = await request<RefreshResponse>('POST', '/auth/refresh', { refreshToken: rt }, false)
-  setTokens(data.idToken, data.accessToken, '')
+  if (_refreshing) return _refreshing
+  _refreshing = (async () => {
+    const rt = getRefreshToken()
+    if (!rt) throw new Error('No refresh token')
+    const data = await request<RefreshResponse>('POST', '/auth/refresh', { refreshToken: rt }, false)
+    setTokens(data.idToken, data.accessToken, '')
+  })().finally(() => { _refreshing = null })
+  return _refreshing
 }
 
 // ── Auth ──────────────────────────────────────────────────────────────────────
