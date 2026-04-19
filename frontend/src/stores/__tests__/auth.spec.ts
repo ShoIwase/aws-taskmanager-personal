@@ -38,7 +38,9 @@ describe('useAuthStore', () => {
       expiresIn:    3600,
       user: { userId: 'u1', email: 'a@b.com', displayName: 'Alice' },
     }
+    const mockProfile = { userId: 'u1', email: 'a@b.com', displayName: 'Alice', timezone: 'Asia/Tokyo' }
     vi.mocked(client.auth.login).mockResolvedValueOnce(mockLoginResp)
+    vi.mocked(client.auth.me).mockResolvedValueOnce(mockProfile)
 
     const store = useAuthStore()
     await store.login('a@b.com', 'password123')
