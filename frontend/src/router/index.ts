@@ -87,13 +87,16 @@ const router = createRouter({
 })
 
 // Auth guard
+let _sessionInitialized = false
+
 router.beforeEach(async (to) => {
   const authStore = useAuthStore()
 
-  // ページ遷移ごとに前画面のエラーをリセット
   authStore.clearError()
 
-  if (!authStore.isLoggedIn) {
+  // Restore session from refresh token only once per app load
+  if (!_sessionInitialized) {
+    _sessionInitialized = true
     await authStore.restoreSession()
   }
 
