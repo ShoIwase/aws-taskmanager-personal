@@ -64,7 +64,7 @@ async function markOne(id: string) {
 .notif-item {
   padding: 0.85rem 1rem;
   border: 1px solid var(--color-border);
-  border-radius: 6px;
+  border-radius: var(--radius-lg);
   background: var(--color-background-soft);
   display: flex;
   flex-direction: column;
@@ -72,9 +72,9 @@ async function markOne(id: string) {
   cursor: default;
 }
 .notif-item.unread {
-  border-left: 3px solid #4f81ff;
+  border-left: 3px solid var(--accent);
   cursor: pointer;
-  background: var(--color-background-mute);
+  background: var(--accent-light);
 }
 .notif-title { font-size: 0.9rem; font-weight: 600; color: var(--color-heading); display: flex; align-items: center; gap: 0.4rem; }
 .unread-dot {
@@ -82,7 +82,7 @@ async function markOne(id: string) {
   width: 7px;
   height: 7px;
   border-radius: 50%;
-  background: #4f81ff;
+  background: var(--accent);
   flex-shrink: 0;
 }
 .notif-body  { font-size: 0.8rem; color: var(--color-text); }
@@ -93,11 +93,12 @@ async function markOne(id: string) {
 .btn-ghost {
   padding: 0.35rem 0.7rem;
   background: transparent;
-  border: 1px solid var(--color-border);
-  border-radius: 4px;
+  border: 1.5px solid var(--color-border);
+  border-radius: var(--radius-md);
   font-size: 0.8rem;
   color: var(--color-text);
   cursor: pointer;
+  transition: all 0.12s;
 }
-.btn-ghost:hover { background: var(--color-background-mute); }
+.btn-ghost:hover { background: var(--color-background-mute); border-color: var(--color-border-hover); }
 </style>

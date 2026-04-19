@@ -1,10 +1,11 @@
 <script setup lang="ts">
-import { ref, onMounted, computed, nextTick } from 'vue'
+import { ref, onMounted, computed, nextTick, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useTaskStore } from '@/stores/task'
 import { useWorkspaceStore } from '@/stores/workspace'
 import { useAuthStore } from '@/stores/auth'
 import { useWebSocket } from '@/composables/useWebSocket'
+import KanbanBoard from '@/components/KanbanBoard.vue'
 import type { Task, TaskStatus, TaskPriority } from '@/api/types'
 
 const route   = useRoute()
@@ -14,15 +15,77 @@ const wsId    = route.params.wsId as string
 const taskStore = useTaskStore()
 const wsStore   = useWorkspaceStore()
 const authStore = useAuthStore()
-const { connect, disconnect, connected } = useWebSocket(wsId)
+const { connect, connected } = useWebSocket(wsId)
 
-// ── Filters ────────────────────────────────────────────────────────────────────
-const statusFilter   = ref<TaskStatus | ''>('')
-const priorityFilter = ref<TaskPriority | ''>('')
-const categoryFilter = ref('')
-const keyword        = ref('')
-const myTasksOnly    = ref(false)
-const sortOrder      = ref<'created_desc' | 'created_asc' | 'due_asc' | 'due_desc'>('created_desc')
+// ── View mode ──────────────────────────────────────────────────────────────────
+const viewMode    = ref<'list' | 'kanban'>('list')
+const showFilters = ref(
+  !!(route.query.status || route.query.priority || route.query.category || route.query.mine)
+)
+
+// ── Filters (URL-persisted) ────────────────────────────────────────────────────
+const statusFilter   = ref<TaskStatus | ''>((route.query.status as TaskStatus) || '')
+const priorityFilter = ref<TaskPriority | ''>((route.query.priority as TaskPriority) || '')
+const categoryFilter = ref((route.query.category as string) || '')
+const keyword        = ref((route.query.q as string) || '')
+const myTasksOnly    = ref(route.query.mine === '1')
+const sortOrder      = ref<'created_desc' | 'created_asc' | 'due_asc' | 'due_desc'>(
+  (route.query.sort as 'created_desc' | 'created_asc' | 'due_asc' | 'due_desc') || 'created_desc'
+)
+
+watch([statusFilter, priorityFilter, categoryFilter, keyword, myTasksOnly, sortOrder], () => {
+  const q: Record<string, string> = {}
+  if (statusFilter.value)   q.status   = statusFilter.value
+  if (priorityFilter.value) q.priority = priorityFilter.value
+  if (categoryFilter.value) q.category = categoryFilter.value
+  if (keyword.value)        q.q        = keyword.value
+  if (myTasksOnly.value)    q.mine     = '1'
+  if (sortOrder.value !== 'created_desc') q.sort = sortOrder.value
+  router.replace({ query: q })
+}, { flush: 'post' })
+
+// ── Bulk selection ────────────────────────────────────────────────────────────
+const selectedIds   = ref(new Set<string>())
+const bulkStatus    = ref<TaskStatus | ''>('')
+const bulkActing    = ref(false)
+const showBulkBar   = computed(() => selectedIds.value.size > 0)
+
+function toggleSelect(taskId: string) {
+  if (selectedIds.value.has(taskId)) selectedIds.value.delete(taskId)
+  else selectedIds.value.add(taskId)
+}
+function selectAll() {
+  filteredTasks.value.forEach(t => selectedIds.value.add(t.taskId))
+}
+function clearSelection() {
+  selectedIds.value.clear()
+  bulkStatus.value = ''
+}
+
+async function applyBulkStatus() {
+  if (!bulkStatus.value || !selectedIds.value.size) return
+  bulkActing.value = true
+  try {
+    await Promise.all(
+      [...selectedIds.value].map(id => taskStore.update(wsId, id, { status: bulkStatus.value as TaskStatus }))
+    )
+    clearSelection()
+  } finally {
+    bulkActing.value = false
+  }
+}
+
+async function bulkDelete() {
+  if (!selectedIds.value.size) return
+  if (!confirm(`選択した ${selectedIds.value.size} 件のタスクを削除しますか？`)) return
+  bulkActing.value = true
+  try {
+    await Promise.all([...selectedIds.value].map(id => taskStore.remove(wsId, id)))
+    clearSelection()
+  } finally {
+    bulkActing.value = false
+  }
+}
 
 // ── Form state ─────────────────────────────────────────────────────────────────
 const showForm    = ref(false)
@@ -34,14 +97,40 @@ const form = ref({
   status:      'todo' as TaskStatus,
   priority:    'medium' as TaskPriority,
   dueDate:     '',
+  reminderAt:  '',
   categoryId:  '',
   tagIds:      [] as string[],
   assigneeIds: [] as string[],
 })
 const formError   = ref('')
 const submitting  = ref(false)
-const modalRef    = ref<HTMLElement | null>(null)
 const titleInputRef = ref<HTMLInputElement | null>(null)
+
+// ── Templates (localStorage) ───────────────────────────────────────────────────
+interface TaskTemplate { name: string; form: typeof form.value }
+const TEMPLATE_KEY  = `tm_templates_${wsId}`
+const templates     = ref<TaskTemplate[]>(JSON.parse(localStorage.getItem(TEMPLATE_KEY) ?? '[]'))
+const showTemplates = ref(false)
+const templateName  = ref('')
+
+function saveTemplate() {
+  if (!templateName.value.trim()) return
+  const t: TaskTemplate = { name: templateName.value.trim(), form: { ...form.value } }
+  templates.value = [...templates.value, t]
+  localStorage.setItem(TEMPLATE_KEY, JSON.stringify(templates.value))
+  templateName.value = ''
+  showTemplates.value = false
+}
+
+function loadTemplate(t: TaskTemplate) {
+  form.value = { ...t.form }
+  showTemplates.value = false
+}
+
+function deleteTemplate(i: number) {
+  templates.value.splice(i, 1)
+  localStorage.setItem(TEMPLATE_KEY, JSON.stringify(templates.value))
+}
 
 // ── Lifecycle ──────────────────────────────────────────────────────────────────
 onMounted(async () => {
@@ -56,8 +145,10 @@ onMounted(async () => {
 })
 
 // ── Computed ───────────────────────────────────────────────────────────────────
+const topLevelTasks = computed(() => taskStore.list.filter(t => !t.parentId))
+
 const filteredTasks = computed(() => {
-  let tasks = taskStore.list.filter(t => !t.parentId) // top-level only
+  let tasks = topLevelTasks.value
   if (statusFilter.value)   tasks = tasks.filter(t => t.status === statusFilter.value)
   if (priorityFilter.value) tasks = tasks.filter(t => t.priority === priorityFilter.value)
   if (categoryFilter.value) tasks = tasks.filter(t => t.categoryId === categoryFilter.value)
@@ -77,19 +168,26 @@ const filteredTasks = computed(() => {
       case 'created_asc':  return a.createdAt - b.createdAt
       case 'due_asc':      return (a.dueDate ?? Infinity) - (b.dueDate ?? Infinity)
       case 'due_desc':     return (b.dueDate ?? 0) - (a.dueDate ?? 0)
-      case 'created_desc':
       default:             return b.createdAt - a.createdAt
     }
   })
 })
 
+const hasActiveFilters = computed(() =>
+  !!(statusFilter.value || priorityFilter.value || categoryFilter.value || keyword.value || myTasksOnly.value)
+)
+
 const workspaceName = computed(() => wsStore.current?.name ?? 'ワークスペース')
 
 // ── Form helpers ───────────────────────────────────────────────────────────────
+function resetForm() {
+  form.value = { title: '', description: '', status: 'todo', priority: 'medium', dueDate: '', reminderAt: '', categoryId: '', tagIds: [], assigneeIds: [] }
+  formError.value = ''
+}
+
 function openCreate() {
   editingTask.value = null
-  form.value = { title: '', description: '', status: 'todo', priority: 'medium', dueDate: '', categoryId: '', tagIds: [], assigneeIds: [] }
-  formError.value = ''
+  resetForm()
   showForm.value  = true
   nextTick(() => titleInputRef.value?.focus())
 }
@@ -102,6 +200,7 @@ function openEdit(task: Task) {
     status:      task.status,
     priority:    task.priority,
     dueDate:     task.dueDate ? new Date(task.dueDate * 1000).toISOString().slice(0, 10) : '',
+    reminderAt:  task.reminderAt ? new Date(task.reminderAt * 1000).toISOString().slice(0, 16) : '',
     categoryId:  task.categoryId ?? '',
     tagIds:      (task.tags ?? []).map(t => t.tagId),
     assigneeIds: (task.assignees ?? []).map(a => a.userId),
@@ -111,18 +210,13 @@ function openEdit(task: Task) {
   nextTick(() => titleInputRef.value?.focus())
 }
 
-function cancelForm() { showForm.value = false; editingTask.value = null }
-
-function onModalKeydown(e: KeyboardEvent) {
-  if (e.key === 'Escape') cancelForm()
-}
+function cancelForm() { showForm.value = false; editingTask.value = null; showTemplates.value = false }
 
 function toggleTag(tagId: string) {
   form.value.tagIds = form.value.tagIds.includes(tagId)
     ? form.value.tagIds.filter(id => id !== tagId)
     : [...form.value.tagIds, tagId]
 }
-
 function toggleAssignee(userId: string) {
   form.value.assigneeIds = form.value.assigneeIds.includes(userId)
     ? form.value.assigneeIds.filter(id => id !== userId)
@@ -133,25 +227,22 @@ async function onSubmit() {
   if (!form.value.title.trim()) { formError.value = 'タイトルは必須です'; return }
   submitting.value = true
   formError.value  = ''
-  const dueDate = form.value.dueDate
-    ? Math.floor(new Date(form.value.dueDate).getTime() / 1000)
-    : undefined
+  const dueDate    = form.value.dueDate    ? Math.floor(new Date(form.value.dueDate).getTime() / 1000)    : undefined
+  const reminderAt = form.value.reminderAt ? Math.floor(new Date(form.value.reminderAt).getTime() / 1000) : undefined
   const payload = {
     title:       form.value.title.trim(),
     description: form.value.description.trim() || undefined,
     status:      form.value.status,
     priority:    form.value.priority,
     dueDate,
+    reminderAt,
     categoryId:  form.value.categoryId || undefined,
     tagIds:      form.value.tagIds,
     assigneeIds: form.value.assigneeIds,
   }
   try {
-    if (editingTask.value) {
-      await taskStore.update(wsId, editingTask.value.taskId, payload)
-    } else {
-      await taskStore.create(wsId, payload)
-    }
+    if (editingTask.value) await taskStore.update(wsId, editingTask.value.taskId, payload)
+    else await taskStore.create(wsId, payload)
     cancelForm()
   } catch (e: unknown) {
     formError.value = e instanceof Error ? e.message : '保存に失敗しました'
@@ -169,18 +260,50 @@ async function onDelete(task: Task) {
   await taskStore.remove(wsId, task.taskId)
 }
 
+// ── Duplicate ─────────────────────────────────────────────────────────────────
+async function duplicateTask(task: Task) {
+  await taskStore.create(wsId, {
+    title:       `${task.title} (コピー)`,
+    description: task.description,
+    status:      'todo',
+    priority:    task.priority,
+    dueDate:     task.dueDate,
+    categoryId:  task.categoryId,
+    tagIds:      (task.tags ?? []).map(t => t.tagId),
+    assigneeIds: (task.assignees ?? []).map(a => a.userId),
+  })
+}
+
+function clearFilters() {
+  statusFilter.value = ''; priorityFilter.value = ''; categoryFilter.value = ''
+  keyword.value = ''; myTasksOnly.value = false
+}
+
 // ── UI helpers ─────────────────────────────────────────────────────────────────
 const STATUS_LABELS: Record<TaskStatus, string> = {
   todo: '未着手', in_progress: '進行中', in_review: 'レビュー中', done: '完了', cancelled: 'キャンセル',
 }
-const PRIORITY_COLORS: Record<TaskPriority, string> = {
-  none: '#9e9e9e', low: '#8bc34a', medium: '#ffa726', high: '#ef5350', urgent: '#b71c1c',
+const STATUS_STYLES: Record<TaskStatus, { background: string; color: string }> = {
+  todo:        { background: '#f1f5f9', color: '#64748b' },
+  in_progress: { background: '#eff6ff', color: '#2563eb' },
+  in_review:   { background: '#f5f3ff', color: '#7c3aed' },
+  done:        { background: '#f0fdf4', color: '#16a34a' },
+  cancelled:   { background: '#fef2f2', color: '#dc2626' },
 }
-function formatDate(ts: number | null | undefined) {
-  if (!ts) return ''
-  return new Date(ts * 1000).toLocaleDateString('ja-JP')
+const PRIORITY_LABELS: Record<TaskPriority, string> = {
+  none: '-', low: '低', medium: '中', high: '高', urgent: '緊急',
+}
+const PRIORITY_COLORS: Record<TaskPriority, string> = {
+  none: '#94a3b8', low: '#22c55e', medium: '#f59e0b', high: '#ef4444', urgent: '#b91c1c',
 }
 
+function formatDate(ts: number | null | undefined) {
+  if (!ts) return ''
+  return new Date(ts * 1000).toLocaleDateString('ja-JP', { month: 'short', day: 'numeric' })
+}
+function isOverdue(ts: number | null | undefined) {
+  return !!ts && ts * 1000 < Date.now()
+}
 function categoryName(catId: string | undefined) {
   if (!catId) return null
   return wsStore.catList.find(c => c.categoryId === catId)?.name ?? null
@@ -188,422 +311,716 @@ function categoryName(catId: string | undefined) {
 </script>
 
 <template>
-  <div>
-    <!-- Header -->
-    <div class="header-row">
-      <h1 class="page-title">{{ workspaceName }}</h1>
-      <span class="ws-status" :class="{ connected }">
-        {{ connected ? '● リアルタイム' : '○ オフライン' }}
-      </span>
-      <button class="btn-primary" @click="openCreate">+ タスク追加</button>
-    </div>
-
-    <!-- Filters -->
-    <div class="filters">
-      <input v-model="keyword" type="text" placeholder="キーワード検索…" class="filter-input" />
-      <select v-model="statusFilter" class="filter-select">
-        <option value="">すべてのステータス</option>
-        <option value="todo">未着手</option>
-        <option value="in_progress">進行中</option>
-        <option value="in_review">レビュー中</option>
-        <option value="done">完了</option>
-        <option value="cancelled">キャンセル</option>
-      </select>
-      <select v-model="priorityFilter" class="filter-select">
-        <option value="">すべての優先度</option>
-        <option value="none">-</option>
-        <option value="low">低</option>
-        <option value="medium">中</option>
-        <option value="high">高</option>
-        <option value="urgent">緊急</option>
-      </select>
-      <select v-model="categoryFilter" class="filter-select">
-        <option value="">すべてのカテゴリ</option>
-        <option v-for="c in wsStore.catList" :key="c.categoryId" :value="c.categoryId">
-          {{ c.name }}
-        </option>
-      </select>
-      <select v-model="sortOrder" class="filter-select">
-        <option value="created_desc">作成日 新しい順</option>
-        <option value="created_asc">作成日 古い順</option>
-        <option value="due_asc">期限 近い順</option>
-        <option value="due_desc">期限 遠い順</option>
-      </select>
-      <label class="my-tasks-check">
-        <input v-model="myTasksOnly" type="checkbox" />
-        自分のタスク
-      </label>
-    </div>
-
-    <!-- Task form modal -->
-    <div
-      v-if="showForm"
-      class="modal-backdrop"
-      @click.self="cancelForm"
-      @keydown="onModalKeydown"
-    >
-      <div
-        ref="modalRef"
-        class="modal"
-        role="dialog"
-        :aria-modal="true"
-        :aria-labelledby="editingTask ? 'modal-title-edit' : 'modal-title-new'"
-      >
-        <h2 class="modal-title" :id="editingTask ? 'modal-title-edit' : 'modal-title-new'">
-          {{ editingTask ? 'タスクを編集' : '新しいタスク' }}
-        </h2>
-
-        <div class="field">
-          <label for="task-title">タイトル <span aria-hidden="true">*</span><span class="sr-only">（必須）</span></label>
-          <input
-            id="task-title"
-            ref="titleInputRef"
-            v-model="form.title"
-            type="text"
-            maxlength="200"
-            placeholder="タスク名を入力"
-            autocomplete="off"
-            required
-            :aria-required="true"
-          />
-        </div>
-
-        <div class="field">
-          <label>説明</label>
-          <textarea v-model="form.description" rows="3" maxlength="10000" placeholder="詳細を入力（任意）" />
-        </div>
-
-        <div class="field-row">
-          <div class="field">
-            <label>ステータス</label>
-            <select v-model="form.status">
-              <option value="todo">未着手</option>
-              <option value="in_progress">進行中</option>
-              <option value="in_review">レビュー中</option>
-              <option value="done">完了</option>
-              <option value="cancelled">キャンセル</option>
-            </select>
-          </div>
-          <div class="field">
-            <label>優先度</label>
-            <select v-model="form.priority">
-              <option value="none">-</option>
-              <option value="low">低</option>
-              <option value="medium">中</option>
-              <option value="high">高</option>
-              <option value="urgent">緊急</option>
-            </select>
-          </div>
-          <div class="field">
-            <label>期限</label>
-            <input v-model="form.dueDate" type="date" />
-          </div>
-        </div>
-
-        <div v-if="wsStore.catList.length" class="field">
-          <label>カテゴリ</label>
-          <select v-model="form.categoryId">
-            <option value="">なし</option>
-            <option v-for="c in wsStore.catList" :key="c.categoryId" :value="c.categoryId">
-              {{ c.name }}
-            </option>
-          </select>
-        </div>
-
-        <div v-if="wsStore.tagList.length" class="field">
-          <label>タグ</label>
-          <div class="chip-selector">
-            <button
-              v-for="tag in wsStore.tagList"
-              :key="tag.tagId"
-              type="button"
-              class="chip-btn"
-              :class="{ selected: form.tagIds.includes(tag.tagId) }"
-              :style="form.tagIds.includes(tag.tagId) ? { background: tag.color, borderColor: tag.color } : {}"
-              @click="toggleTag(tag.tagId)"
-            >{{ tag.name }}</button>
-          </div>
-        </div>
-
-        <div v-if="wsStore.memberList.length" class="field">
-          <label>担当者</label>
-          <div class="chip-selector">
-            <button
-              v-for="m in wsStore.memberList"
-              :key="m.userId"
-              type="button"
-              class="chip-btn"
-              :class="{ selected: form.assigneeIds.includes(m.userId) }"
-              @click="toggleAssignee(m.userId)"
-            >{{ m.displayName || m.email }}</button>
-          </div>
-        </div>
-
-        <p v-if="formError" class="error-msg" role="alert" aria-live="assertive">{{ formError }}</p>
-
-        <div class="form-actions">
-          <button class="btn-ghost" @click="cancelForm">キャンセル</button>
+  <div class="page">
+    <!-- ── Page header ── -->
+    <div class="page-header">
+      <div class="header-left">
+        <h1 class="page-title">{{ workspaceName }}</h1>
+        <span class="ws-badge" :class="{ connected }">
+          <span class="ws-dot"></span>
+          {{ connected ? 'リアルタイム' : 'オフライン' }}
+        </span>
+      </div>
+      <div class="header-right">
+        <!-- View toggle -->
+        <div class="view-toggle" role="group" aria-label="表示切替">
           <button
-            class="btn-primary"
-            :disabled="submitting"
-            :aria-busy="submitting"
-            @click="onSubmit"
+            class="toggle-btn"
+            :class="{ active: viewMode === 'list' }"
+            title="リスト表示"
+            @click="viewMode = 'list'"
           >
+            <svg width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+              <line x1="8" y1="6" x2="21" y2="6"/><line x1="8" y1="12" x2="21" y2="12"/>
+              <line x1="8" y1="18" x2="21" y2="18"/><line x1="3" y1="6" x2="3.01" y2="6"/>
+              <line x1="3" y1="12" x2="3.01" y2="12"/><line x1="3" y1="18" x2="3.01" y2="18"/>
+            </svg>
+          </button>
+          <button
+            class="toggle-btn"
+            :class="{ active: viewMode === 'kanban' }"
+            title="カンバン表示"
+            @click="viewMode = 'kanban'"
+          >
+            <svg width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+              <rect x="3" y="3" width="5" height="18" rx="1"/>
+              <rect x="10" y="3" width="5" height="12" rx="1"/>
+              <rect x="17" y="3" width="5" height="15" rx="1"/>
+            </svg>
+          </button>
+        </div>
+        <button class="btn-primary" @click="openCreate">
+          <svg width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.5" viewBox="0 0 24 24">
+            <line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/>
+          </svg>
+          タスクを追加
+        </button>
+      </div>
+    </div>
+
+    <!-- ── Filter bar ── -->
+    <div class="filter-bar">
+      <div class="search-wrap">
+        <svg class="search-icon" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+          <circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/>
+        </svg>
+        <input v-model="keyword" type="text" placeholder="タスクを検索…" class="search-input" />
+      </div>
+      <div class="filter-selects">
+        <select v-model="statusFilter" class="filter-select">
+          <option value="">すべてのステータス</option>
+          <option value="todo">未着手</option>
+          <option value="in_progress">進行中</option>
+          <option value="in_review">レビュー中</option>
+          <option value="done">完了</option>
+          <option value="cancelled">キャンセル</option>
+        </select>
+        <select v-model="priorityFilter" class="filter-select">
+          <option value="">すべての優先度</option>
+          <option value="low">低</option>
+          <option value="medium">中</option>
+          <option value="high">高</option>
+          <option value="urgent">緊急</option>
+        </select>
+        <select v-if="wsStore.catList.length" v-model="categoryFilter" class="filter-select">
+          <option value="">すべてのカテゴリ</option>
+          <option v-for="c in wsStore.catList" :key="c.categoryId" :value="c.categoryId">{{ c.name }}</option>
+        </select>
+        <select v-model="sortOrder" class="filter-select">
+          <option value="created_desc">新しい順</option>
+          <option value="created_asc">古い順</option>
+          <option value="due_asc">期限 近い順</option>
+          <option value="due_desc">期限 遠い順</option>
+        </select>
+        <label class="my-tasks-toggle">
+          <input v-model="myTasksOnly" type="checkbox" />
+          自分のみ
+        </label>
+      </div>
+    </div>
+
+    <!-- ── Results / Bulk bar ── -->
+    <div class="results-bar">
+      <div class="results-left">
+        <label class="select-all-check" v-if="viewMode === 'list' && filteredTasks.length">
+          <input
+            type="checkbox"
+            :checked="selectedIds.size === filteredTasks.length && filteredTasks.length > 0"
+            :indeterminate="selectedIds.size > 0 && selectedIds.size < filteredTasks.length"
+            @change="selectedIds.size === filteredTasks.length ? clearSelection() : selectAll()"
+          />
+        </label>
+        <span class="results-count">
+          {{ filteredTasks.length }}<span class="results-total"> / {{ topLevelTasks.length }}件</span>
+        </span>
+        <button v-if="hasActiveFilters" class="clear-filters" @click="clearFilters">
+          <svg width="12" height="12" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+            <line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/>
+          </svg>
+          クリア
+        </button>
+      </div>
+    </div>
+
+    <!-- ── Bulk action bar ── -->
+    <Transition name="bulk-slide">
+      <div v-if="showBulkBar" class="bulk-bar">
+        <span class="bulk-count">{{ selectedIds.size }}件選択中</span>
+        <select v-model="bulkStatus" class="bulk-select">
+          <option value="">ステータスを変更…</option>
+          <option v-for="(label, val) in STATUS_LABELS" :key="val" :value="val">{{ label }}</option>
+        </select>
+        <button class="btn-primary sm" :disabled="!bulkStatus || bulkActing" @click="applyBulkStatus">
+          適用
+        </button>
+        <button class="btn-danger-ghost sm" :disabled="bulkActing" @click="bulkDelete">
+          <svg width="13" height="13" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+            <polyline points="3 6 5 6 21 6"/>
+            <path d="M19 6v14a2 2 0 01-2 2H7a2 2 0 01-2-2V6m3 0V4a1 1 0 011-1h4a1 1 0 011 1v2"/>
+          </svg>
+          削除
+        </button>
+        <button class="btn-ghost sm" @click="clearSelection">解除</button>
+      </div>
+    </Transition>
+
+    <!-- ── Task form modal ── -->
+    <div v-if="showForm" class="modal-backdrop" @click.self="cancelForm">
+      <div class="modal" role="dialog" :aria-modal="true">
+        <div class="modal-header">
+          <h2 class="modal-title">{{ editingTask ? 'タスクを編集' : '新しいタスク' }}</h2>
+          <div class="modal-header-actions">
+            <!-- Templates button -->
+            <div class="template-wrap" v-if="!editingTask">
+              <button class="btn-ghost sm" @click="showTemplates = !showTemplates">
+                テンプレート
+                <svg width="12" height="12" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                  <polyline :points="showTemplates ? '18 15 12 9 6 15' : '6 9 12 15 18 9'"/>
+                </svg>
+              </button>
+              <div v-if="showTemplates" class="template-dropdown">
+                <div v-if="templates.length" class="template-list">
+                  <div v-for="(t, i) in templates" :key="i" class="template-item">
+                    <button class="template-name" @click="loadTemplate(t)">{{ t.name }}</button>
+                    <button class="template-del" @click="deleteTemplate(i)" title="削除">×</button>
+                  </div>
+                </div>
+                <p v-else class="template-empty">テンプレートなし</p>
+                <div class="template-save">
+                  <input v-model="templateName" placeholder="テンプレート名…" class="template-input" @keyup.enter="saveTemplate" />
+                  <button class="btn-primary sm" :disabled="!templateName.trim()" @click="saveTemplate">保存</button>
+                </div>
+              </div>
+            </div>
+            <button class="modal-close" @click="cancelForm" aria-label="閉じる">
+              <svg width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                <line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/>
+              </svg>
+            </button>
+          </div>
+        </div>
+
+        <div class="modal-body">
+          <div class="field">
+            <label for="task-title">タイトル <span class="required">*</span></label>
+            <input id="task-title" ref="titleInputRef" v-model="form.title" type="text" maxlength="200" placeholder="タスク名を入力" autocomplete="off" />
+          </div>
+          <div class="field">
+            <label>説明</label>
+            <textarea v-model="form.description" rows="3" maxlength="10000" placeholder="詳細を入力（任意）" />
+          </div>
+          <div class="field-row">
+            <div class="field">
+              <label>ステータス</label>
+              <select v-model="form.status">
+                <option value="todo">未着手</option>
+                <option value="in_progress">進行中</option>
+                <option value="in_review">レビュー中</option>
+                <option value="done">完了</option>
+                <option value="cancelled">キャンセル</option>
+              </select>
+            </div>
+            <div class="field">
+              <label>優先度</label>
+              <select v-model="form.priority">
+                <option value="none">なし</option>
+                <option value="low">低</option>
+                <option value="medium">中</option>
+                <option value="high">高</option>
+                <option value="urgent">緊急</option>
+              </select>
+            </div>
+          </div>
+          <div class="field-row">
+            <div class="field">
+              <label>期限</label>
+              <input v-model="form.dueDate" type="date" />
+            </div>
+            <div class="field">
+              <label>
+                リマインダー
+                <span class="field-hint">（Discord通知）</span>
+              </label>
+              <input v-model="form.reminderAt" type="datetime-local" />
+            </div>
+          </div>
+          <div v-if="wsStore.catList.length" class="field">
+            <label>カテゴリ</label>
+            <select v-model="form.categoryId">
+              <option value="">なし</option>
+              <option v-for="c in wsStore.catList" :key="c.categoryId" :value="c.categoryId">{{ c.name }}</option>
+            </select>
+          </div>
+          <div v-if="wsStore.tagList.length" class="field">
+            <label>タグ</label>
+            <div class="chip-selector">
+              <button
+                v-for="tag in wsStore.tagList"
+                :key="tag.tagId"
+                type="button"
+                class="chip-btn"
+                :class="{ selected: form.tagIds.includes(tag.tagId) }"
+                :style="form.tagIds.includes(tag.tagId) ? { background: tag.color, borderColor: tag.color, color: '#fff' } : {}"
+                @click="toggleTag(tag.tagId)"
+              >{{ tag.name }}</button>
+            </div>
+          </div>
+          <div v-if="wsStore.memberList.length" class="field">
+            <label>担当者</label>
+            <div class="chip-selector">
+              <button
+                v-for="m in wsStore.memberList"
+                :key="m.userId"
+                type="button"
+                class="chip-btn"
+                :class="{ selected: form.assigneeIds.includes(m.userId) }"
+                @click="toggleAssignee(m.userId)"
+              >{{ m.displayName || m.email }}</button>
+            </div>
+          </div>
+          <p v-if="formError" class="error-msg" role="alert">{{ formError }}</p>
+        </div>
+
+        <div class="modal-footer">
+          <button class="btn-ghost" @click="cancelForm">キャンセル</button>
+          <button class="btn-primary" :disabled="submitting" @click="onSubmit">
             {{ submitting ? '保存中…' : '保存' }}
           </button>
         </div>
       </div>
     </div>
 
-    <!-- Loading -->
-    <p v-if="taskStore.loading" class="hint">読み込み中…</p>
+    <!-- ── Kanban view ── -->
+    <KanbanBoard
+      v-if="viewMode === 'kanban'"
+      :tasks="filteredTasks"
+      :ws-id="wsId"
+      :loading="taskStore.loading"
+      @status-change="(task, status) => onStatusChange(task, status)"
+      @edit="openEdit"
+      @delete="onDelete"
+      @open="task => router.push(`/workspaces/${wsId}/tasks/${task.taskId}`)"
+    />
 
-    <!-- Empty state -->
-    <div v-else-if="!filteredTasks.length" class="empty">
-      <p>{{ statusFilter || priorityFilter || categoryFilter || keyword ? '条件に一致するタスクはありません。' : 'タスクがまだありません。' }}</p>
-      <button v-if="!statusFilter && !priorityFilter && !categoryFilter && !keyword" class="btn-primary" @click="openCreate">最初のタスクを追加</button>
-    </div>
+    <template v-else>
+      <!-- ── Loading ── -->
+      <div v-if="taskStore.loading" class="skeleton-list">
+        <div v-for="i in 4" :key="i" class="skeleton-card"></div>
+      </div>
 
-    <!-- Task list -->
-    <ul v-else class="task-list">
-      <li v-for="task in filteredTasks" :key="task.taskId" class="task-card">
-        <div class="task-header">
-          <RouterLink
-            class="task-title"
-            :to="`/workspaces/${wsId}/tasks/${task.taskId}`"
-          >{{ task.title }}</RouterLink>
-          <span
-            class="priority-badge"
-            :style="{ background: PRIORITY_COLORS[task.priority] }"
-            :aria-label="`優先度: ${task.priority}`"
-          >{{ task.priority }}</span>
+      <!-- ── Empty state ── -->
+      <div v-else-if="!filteredTasks.length" class="empty-state">
+        <div class="empty-icon">
+          <svg width="24" height="24" fill="none" stroke="currentColor" stroke-width="1.5" viewBox="0 0 24 24">
+            <polyline points="9 11 12 14 22 4"/>
+            <path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"/>
+          </svg>
         </div>
+        <p class="empty-title">{{ hasActiveFilters ? '条件に一致するタスクがありません' : 'タスクがまだありません' }}</p>
+        <p class="empty-desc">{{ hasActiveFilters ? 'フィルターを変更するか、クリアしてみてください' : 'タスクを追加してプロジェクトを開始しましょう' }}</p>
+        <button v-if="hasActiveFilters" class="btn-ghost" @click="clearFilters">フィルターをクリア</button>
+        <button v-else class="btn-primary" @click="openCreate">最初のタスクを追加</button>
+      </div>
 
-        <p v-if="task.description" class="task-desc">{{ task.description }}</p>
+      <!-- ── Task list ── -->
+      <ul v-else class="task-list">
+        <li
+          v-for="task in filteredTasks"
+          :key="task.taskId"
+          class="task-card"
+          :class="{ selected: selectedIds.has(task.taskId) }"
+          role="button"
+          tabindex="0"
+          @click="router.push(`/workspaces/${wsId}/tasks/${task.taskId}`)"
+          @keydown.enter="router.push(`/workspaces/${wsId}/tasks/${task.taskId}`)"
+        >
+          <!-- Select checkbox -->
+          <div class="card-check" @click.stop>
+            <input
+              type="checkbox"
+              :checked="selectedIds.has(task.taskId)"
+              :aria-label="`${task.title} を選択`"
+              @change="toggleSelect(task.taskId)"
+            />
+          </div>
 
-        <div class="task-meta">
-          <span v-if="task.dueDate" class="meta-item">📅 {{ formatDate(task.dueDate) }}</span>
-          <span v-if="categoryName(task.categoryId)" class="meta-item cat">
-            📂 {{ categoryName(task.categoryId) }}
-          </span>
-          <span
-            v-for="tag in (task.tags ?? [])"
-            :key="tag.tagId"
-            class="tag-chip"
-            :style="{ background: tag.color }"
-          >{{ tag.name }}</span>
-          <span
-            v-for="a in (task.assignees ?? [])"
-            :key="a.userId"
-            class="assignee"
-          >{{ a.displayName }}</span>
-        </div>
+          <!-- Priority stripe -->
+          <div class="priority-stripe" :style="{ background: PRIORITY_COLORS[task.priority] }"></div>
 
-        <div class="task-footer">
-          <select
-            :value="task.status"
-            class="status-select"
-            :aria-label="`${task.title} のステータス`"
-            @change="onStatusChange(task, ($event.target as HTMLSelectElement).value as TaskStatus)"
-          >
-            <option v-for="(label, val) in STATUS_LABELS" :key="val" :value="val">{{ label }}</option>
-          </select>
-          <button class="btn-ghost small" :aria-label="`${task.title} を編集`" @click="openEdit(task)">編集</button>
-          <button class="btn-ghost small" :aria-label="`${task.title} の詳細`" @click="router.push(`/workspaces/${wsId}/tasks/${task.taskId}`)">詳細</button>
-          <button class="btn-danger small" :aria-label="`${task.title} を削除`" @click="onDelete(task)">削除</button>
-        </div>
-      </li>
-    </ul>
+          <div class="task-body">
+            <div class="task-top">
+              <span class="task-title">{{ task.title }}</span>
+              <div class="task-right">
+                <div class="status-wrap" @click.stop>
+                  <span class="status-chip" :style="STATUS_STYLES[task.status]">{{ STATUS_LABELS[task.status] }}</span>
+                  <select
+                    class="status-overlay"
+                    :value="task.status"
+                    :aria-label="`${task.title} のステータスを変更`"
+                    @change="onStatusChange(task, ($event.target as HTMLSelectElement).value as TaskStatus)"
+                  >
+                    <option v-for="(label, val) in STATUS_LABELS" :key="val" :value="val">{{ label }}</option>
+                  </select>
+                </div>
+                <div class="card-actions" @click.stop>
+                  <button class="icon-btn" title="編集" @click="openEdit(task)">
+                    <svg width="13" height="13" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                      <path d="M11 4H4a2 2 0 00-2 2v14a2 2 0 002 2h14a2 2 0 002-2v-7"/>
+                      <path d="M18.5 2.5a2.121 2.121 0 013 3L12 15l-4 1 1-4 9.5-9.5z"/>
+                    </svg>
+                  </button>
+                  <button class="icon-btn" title="複製" @click="duplicateTask(task)">
+                    <svg width="13" height="13" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                      <rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 01-2-2V4a2 2 0 012-2h9a2 2 0 012 2v1"/>
+                    </svg>
+                  </button>
+                  <button class="icon-btn danger" title="削除" @click="onDelete(task)">
+                    <svg width="13" height="13" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                      <polyline points="3 6 5 6 21 6"/>
+                      <path d="M19 6v14a2 2 0 01-2 2H7a2 2 0 01-2-2V6m3 0V4a1 1 0 011-1h4a1 1 0 011 1v2"/>
+                    </svg>
+                  </button>
+                </div>
+              </div>
+            </div>
+
+            <p v-if="task.description" class="task-desc">{{ task.description }}</p>
+
+            <div class="task-meta">
+              <span v-if="task.dueDate" class="meta-tag" :class="{ overdue: isOverdue(task.dueDate) }">
+                <svg width="11" height="11" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                  <rect x="3" y="4" width="18" height="18" rx="2"/><line x1="16" y1="2" x2="16" y2="6"/>
+                  <line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/>
+                </svg>
+                {{ formatDate(task.dueDate) }}
+                <span v-if="isOverdue(task.dueDate)" class="overdue-badge">期限超過</span>
+              </span>
+              <span v-if="task.reminderAt" class="meta-tag reminder-tag">
+                <svg width="11" height="11" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                  <path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"/>
+                  <path d="M13.73 21a2 2 0 0 1-3.46 0"/>
+                </svg>
+                {{ formatDate(task.reminderAt) }}
+              </span>
+              <span v-if="task.priority !== 'none'" class="priority-tag" :style="{ color: PRIORITY_COLORS[task.priority] }">
+                <span class="priority-dot" :style="{ background: PRIORITY_COLORS[task.priority] }"></span>
+                {{ PRIORITY_LABELS[task.priority] }}
+              </span>
+              <span v-if="categoryName(task.categoryId)" class="cat-tag">{{ categoryName(task.categoryId) }}</span>
+              <span v-for="tag in (task.tags ?? [])" :key="tag.tagId" class="tag-chip" :style="{ background: tag.color }">{{ tag.name }}</span>
+              <span v-for="a in (task.assignees ?? [])" :key="a.userId" class="assignee-chip">{{ a.displayName }}</span>
+            </div>
+          </div>
+        </li>
+      </ul>
+    </template>
   </div>
 </template>
 
 <style scoped>
+.page { max-width: 960px; }
+
 /* ── Page header ── */
-.header-row {
+.page-header {
   display: flex;
   align-items: center;
-  gap: 0.875rem;
+  justify-content: space-between;
   margin-bottom: 1.25rem;
+  gap: 1rem;
 }
+.header-left { display: flex; align-items: center; gap: 0.75rem; min-width: 0; }
+.header-right { display: flex; align-items: center; gap: 0.5rem; flex-shrink: 0; }
+
 .page-title {
   font-size: 1.375rem;
   font-weight: 700;
-  margin: 0;
-  flex: 1;
   color: var(--color-heading);
   letter-spacing: -0.02em;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
-.ws-status {
-  display: flex;
+.ws-badge {
+  display: inline-flex;
   align-items: center;
-  gap: 0.35rem;
-  font-size: 0.75rem;
-  color: var(--color-text);
+  gap: 0.375rem;
+  font-size: 0.7rem;
+  font-weight: 500;
+  color: var(--color-text-muted);
+  padding: 0.2rem 0.5rem;
+  background: var(--color-background-mute);
+  border-radius: var(--radius-full);
+  white-space: nowrap;
+  flex-shrink: 0;
 }
-.ws-status::before {
-  content: '';
-  width: 6px;
-  height: 6px;
-  border-radius: 50%;
-  background: #94a3b8;
-}
-.ws-status.connected { color: var(--success); }
-.ws-status.connected::before { background: var(--success); }
+.ws-dot { width: 6px; height: 6px; border-radius: 50%; background: var(--color-text-muted); }
+.ws-badge.connected { color: var(--success); background: var(--success-light); }
+.ws-badge.connected .ws-dot { background: var(--success); }
 
-/* ── Filters ── */
-.filters {
+/* View toggle */
+.view-toggle {
   display: flex;
-  flex-wrap: wrap;
+  background: var(--color-background-mute);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+  padding: 2px;
+  gap: 2px;
+}
+.toggle-btn {
+  display: flex;
   align-items: center;
-  gap: 0.5rem;
-  margin-bottom: 1.25rem;
-  padding: 0.75rem 1rem;
+  justify-content: center;
+  width: 30px;
+  height: 30px;
+  background: transparent;
+  border: none;
+  border-radius: calc(var(--radius-md) - 2px);
+  color: var(--color-text-muted);
+  cursor: pointer;
+  transition: all 0.12s;
+}
+.toggle-btn:hover { color: var(--color-heading); }
+.toggle-btn.active { background: var(--color-background-soft); color: var(--accent); box-shadow: var(--shadow-sm); }
+
+/* ── Filter bar ── */
+.filter-bar {
+  display: flex;
+  flex-direction: column;
+  gap: 0.625rem;
+  padding: 0.875rem 1rem;
   background: var(--color-background-soft);
   border: 1px solid var(--color-border);
-  border-radius: var(--radius-lg, 12px);
+  border-radius: var(--radius-lg);
+  margin-bottom: 0.75rem;
 }
-.filter-input {
-  flex: 1;
-  min-width: 150px;
-  height: 32px;
-  padding: 0 0.625rem;
+.search-wrap { position: relative; display: flex; align-items: center; }
+.search-icon { position: absolute; left: 0.625rem; color: var(--color-text-muted); pointer-events: none; }
+.search-input {
+  width: 100%;
+  height: 34px;
+  padding: 0 0.75rem 0 2rem;
   border: 1.5px solid var(--color-border);
-  border-radius: var(--radius-md, 8px);
+  border-radius: var(--radius-md);
   background: var(--color-background);
   color: var(--color-heading);
-  font-size: 0.8125rem;
+  font-size: 0.8375rem;
   transition: border-color 0.15s;
 }
-.filter-input:focus { outline: none; border-color: var(--accent); }
+.search-input::placeholder { color: var(--color-text-muted); }
+.search-input:focus { outline: none; border-color: var(--accent); }
+
+.filter-selects { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem; }
 .filter-select {
-  height: 32px;
+  height: 30px;
   padding: 0 0.5rem;
   border: 1.5px solid var(--color-border);
-  border-radius: var(--radius-md, 8px);
+  border-radius: var(--radius-md);
   background: var(--color-background);
-  color: var(--color-heading);
-  font-size: 0.8125rem;
+  color: var(--color-text);
+  font-size: 0.775rem;
   cursor: pointer;
-  transition: border-color 0.15s;
 }
 .filter-select:focus { outline: none; border-color: var(--accent); }
-.my-tasks-check {
+
+.my-tasks-toggle {
   display: flex;
   align-items: center;
   gap: 0.375rem;
-  font-size: 0.8125rem;
+  font-size: 0.775rem;
   font-weight: 500;
   color: var(--color-text);
   cursor: pointer;
-  white-space: nowrap;
   padding: 0 0.25rem;
+  white-space: nowrap;
 }
-.my-tasks-check input[type="checkbox"] { accent-color: var(--accent); }
+.my-tasks-toggle input[type="checkbox"] { accent-color: var(--accent); }
+
+/* ── Results bar ── */
+.results-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 0.75rem;
+}
+.results-left { display: flex; align-items: center; gap: 0.5rem; }
+.select-all-check input { accent-color: var(--accent); cursor: pointer; }
+.results-count { font-size: 0.8125rem; font-weight: 600; color: var(--color-heading); }
+.results-total { font-weight: 400; color: var(--color-text-muted); }
+.clear-filters {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3rem;
+  font-size: 0.75rem;
+  color: var(--color-text);
+  background: none;
+  border: none;
+  cursor: pointer;
+  padding: 0;
+}
+.clear-filters:hover { color: var(--danger); }
+
+/* ── Bulk bar ── */
+.bulk-bar {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  padding: 0.625rem 0.875rem;
+  background: var(--accent-light);
+  border: 1.5px solid var(--accent-border);
+  border-radius: var(--radius-lg);
+  margin-bottom: 0.75rem;
+  flex-wrap: wrap;
+}
+.bulk-count { font-size: 0.8125rem; font-weight: 600; color: var(--accent); flex-shrink: 0; }
+.bulk-select {
+  height: 28px;
+  padding: 0 0.5rem;
+  border: 1.5px solid var(--color-border);
+  border-radius: var(--radius-md);
+  background: var(--color-background-soft);
+  color: var(--color-text);
+  font-size: 0.775rem;
+}
+
+.bulk-slide-enter-active, .bulk-slide-leave-active { transition: all 0.2s ease; overflow: hidden; }
+.bulk-slide-enter-from, .bulk-slide-leave-to { opacity: 0; max-height: 0; margin-bottom: 0; padding-top: 0; padding-bottom: 0; }
+.bulk-slide-enter-to, .bulk-slide-leave-from { opacity: 1; max-height: 80px; }
+
+/* ── Skeleton ── */
+.skeleton-list { display: flex; flex-direction: column; gap: 0.5rem; }
+.skeleton-card {
+  height: 76px;
+  background: linear-gradient(90deg, #e8eaf0 25%, #f0f2f8 50%, #e8eaf0 75%);
+  background-size: 200% 100%;
+  animation: shimmer 1.4s infinite;
+  border-radius: var(--radius-lg);
+}
+@keyframes shimmer { 0% { background-position: 200% 0; } 100% { background-position: -200% 0; } }
+
+/* ── Empty state ── */
+.empty-state {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.625rem;
+  padding: 4rem 2rem;
+  background: var(--color-background-soft);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-lg);
+  text-align: center;
+}
+.empty-icon {
+  width: 52px;
+  height: 52px;
+  background: var(--accent-light);
+  border-radius: 50%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--accent);
+  margin-bottom: 0.25rem;
+}
+.empty-title { font-size: 0.9375rem; font-weight: 600; color: var(--color-heading); }
+.empty-desc { font-size: 0.8125rem; color: var(--color-text); margin-bottom: 0.375rem; }
 
 /* ── Task list ── */
 .task-list { list-style: none; padding: 0; margin: 0; display: flex; flex-direction: column; gap: 0.5rem; }
 
 .task-card {
-  border: 1px solid var(--color-border);
-  border-radius: var(--radius-lg, 12px);
-  padding: 0;
+  display: flex;
+  align-items: stretch;
   background: var(--color-background-soft);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-lg);
+  cursor: pointer;
+  transition: border-color 0.15s, box-shadow 0.15s, transform 0.1s;
+  box-shadow: var(--shadow-sm);
+  overflow: hidden;
+}
+.task-card:hover { border-color: var(--accent-border); box-shadow: var(--shadow-md); transform: translateY(-1px); }
+.task-card.selected { border-color: var(--accent); background: var(--accent-light); }
+.task-card:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+/* Checkbox */
+.card-check {
+  display: flex;
+  align-items: center;
+  padding: 0 0.25rem 0 0.625rem;
+  flex-shrink: 0;
+}
+.card-check input[type="checkbox"] { accent-color: var(--accent); cursor: pointer; width: 14px; height: 14px; }
+
+.priority-stripe { width: 3px; flex-shrink: 0; align-self: stretch; }
+
+.task-body {
+  flex: 1;
+  min-width: 0;
+  padding: 0.75rem 0.875rem;
   display: flex;
   flex-direction: column;
+  gap: 0.375rem;
+}
+.task-top { display: flex; align-items: flex-start; gap: 0.625rem; }
+.task-title {
+  flex: 1;
+  min-width: 0;
+  font-size: 0.875rem;
+  font-weight: 600;
+  color: var(--color-heading);
+  line-height: 1.4;
   overflow: hidden;
-  transition: border-color 0.15s, box-shadow 0.15s;
-  box-shadow: var(--shadow-sm);
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
+  -webkit-box-orient: vertical;
 }
-.task-card:hover {
-  border-color: var(--accent-border, #c5c7f5);
-  box-shadow: var(--shadow-md);
-}
+.task-right { display: flex; align-items: center; gap: 0.375rem; flex-shrink: 0; }
 
-.task-header {
-  display: flex;
-  align-items: flex-start;
-  gap: 0.75rem;
-  padding: 0.875rem 1rem 0.5rem;
-}
-.priority-badge {
-  font-size: 0.675rem;
-  font-weight: 700;
+/* Status chip overlay */
+.status-wrap { position: relative; flex-shrink: 0; }
+.status-chip {
+  display: inline-flex;
+  align-items: center;
+  font-size: 0.7rem;
+  font-weight: 600;
   padding: 0.2rem 0.5rem;
-  border-radius: var(--radius-full, 9999px);
-  color: #fff;
-  flex-shrink: 0;
-  margin-top: 1px;
-  text-transform: uppercase;
-  letter-spacing: 0.03em;
+  border-radius: var(--radius-full);
+  white-space: nowrap;
+  user-select: none;
+  pointer-events: none;
 }
+.status-overlay { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; cursor: pointer; font-size: 0; }
 
+/* Action buttons */
+.card-actions { display: flex; align-items: center; gap: 2px; }
+.icon-btn {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 26px;
+  height: 26px;
+  background: transparent;
+  border: 1px solid transparent;
+  border-radius: var(--radius-sm);
+  color: var(--color-text-muted);
+  cursor: pointer;
+  transition: all 0.12s;
+  padding: 0;
+}
+.icon-btn:hover { background: var(--color-background-mute); border-color: var(--color-border); color: var(--color-heading); }
+.icon-btn.danger:hover { background: var(--danger-light); border-color: rgba(239,68,68,0.3); color: var(--danger); }
+
+/* Description */
 .task-desc {
   font-size: 0.8rem;
   color: var(--color-text);
   margin: 0;
-  white-space: pre-wrap;
   overflow: hidden;
   display: -webkit-box;
   -webkit-line-clamp: 2;
+  line-clamp: 2;
   -webkit-box-orient: vertical;
-  padding: 0 1rem;
+  line-height: 1.5;
 }
 
-.task-meta {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 0.375rem;
+/* Meta */
+.task-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 0.375rem; margin-top: 0.125rem; }
+.meta-tag {
+  display: inline-flex;
   align-items: center;
-  padding: 0.375rem 1rem;
-}
-.meta-item { font-size: 0.75rem; color: var(--color-text); }
-.cat {
+  gap: 0.25rem;
   font-size: 0.75rem;
-  color: #7c3aed;
-  background: #f5f3ff;
-  padding: 0.1rem 0.375rem;
-  border-radius: var(--radius-sm);
-  font-weight: 500;
-}
-.tag-chip {
-  font-size: 0.675rem;
-  font-weight: 600;
-  padding: 0.15rem 0.45rem;
-  border-radius: var(--radius-full);
-  color: #fff;
-}
-.assignee {
-  font-size: 0.7rem;
-  padding: 0.15rem 0.45rem;
-  border-radius: var(--radius-full);
-  background: var(--color-background-mute);
-  border: 1px solid var(--color-border);
   color: var(--color-text);
-  font-weight: 500;
 }
+.meta-tag.overdue { color: var(--danger); }
+.overdue-badge { font-size: 0.65rem; font-weight: 600; padding: 0.1rem 0.35rem; background: var(--danger); color: #fff; border-radius: var(--radius-full); }
+.reminder-tag { color: var(--accent); }
 
-.task-footer {
-  display: flex;
-  gap: 0.375rem;
-  align-items: center;
-  padding: 0.5rem 1rem;
-  border-top: 1px solid var(--color-border);
-  background: var(--color-background);
-}
-.status-select {
-  height: 28px;
-  padding: 0 0.5rem;
-  border: 1.5px solid var(--color-border);
-  border-radius: var(--radius-md, 8px);
-  background: var(--color-background-soft);
-  color: var(--color-heading);
-  font-size: 0.775rem;
-  font-weight: 500;
-  cursor: pointer;
-  flex: 1;
-  max-width: 130px;
-}
-.status-select:focus { outline: none; border-color: var(--accent); }
+.priority-tag { display: inline-flex; align-items: center; gap: 0.3rem; font-size: 0.75rem; font-weight: 600; }
+.priority-dot { width: 6px; height: 6px; border-radius: 50%; flex-shrink: 0; }
+.cat-tag { font-size: 0.7rem; font-weight: 500; padding: 0.15rem 0.45rem; background: #f5f3ff; color: #7c3aed; border-radius: var(--radius-sm); }
+.tag-chip { font-size: 0.675rem; font-weight: 600; padding: 0.15rem 0.45rem; border-radius: var(--radius-full); color: #fff; }
+.assignee-chip { font-size: 0.7rem; font-weight: 500; padding: 0.15rem 0.45rem; background: var(--color-background-mute); border: 1px solid var(--color-border); color: var(--color-text); border-radius: var(--radius-full); }
 
 /* ── Modal ── */
 .modal-backdrop {
@@ -620,47 +1037,107 @@ function categoryName(catId: string | undefined) {
 .modal {
   background: var(--color-background-soft);
   border: 1px solid var(--color-border);
-  border-radius: var(--radius-xl, 16px);
-  padding: 1.5rem;
+  border-radius: var(--radius-xl);
   width: 100%;
-  max-width: 540px;
+  max-width: 560px;
   max-height: 90vh;
-  overflow-y: auto;
   display: flex;
   flex-direction: column;
-  gap: 0.875rem;
   box-shadow: var(--shadow-lg);
+  overflow: hidden;
 }
-.modal-title {
-  font-size: 1rem;
-  font-weight: 700;
+.modal-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 1.25rem 1.5rem 0;
+  flex-shrink: 0;
+}
+.modal-title { font-size: 1rem; font-weight: 700; color: var(--color-heading); }
+.modal-header-actions { display: flex; align-items: center; gap: 0.5rem; }
+.modal-close {
+  width: 28px; height: 28px;
+  display: flex; align-items: center; justify-content: center;
+  background: none; border: none;
+  color: var(--color-text); border-radius: var(--radius-md);
+  cursor: pointer;
+}
+.modal-close:hover { background: var(--color-background-mute); }
+.modal-body { padding: 1.25rem 1.5rem; overflow-y: auto; display: flex; flex-direction: column; gap: 0.875rem; flex: 1; }
+.modal-footer { padding: 0.875rem 1.5rem; display: flex; justify-content: flex-end; gap: 0.5rem; border-top: 1px solid var(--color-border); flex-shrink: 0; }
+
+/* ── Template dropdown ── */
+.template-wrap { position: relative; }
+.template-dropdown {
+  position: absolute;
+  top: calc(100% + 4px);
+  right: 0;
+  width: 240px;
+  background: var(--color-background-soft);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--shadow-lg);
+  z-index: 200;
+  overflow: hidden;
+}
+.template-list { padding: 0.375rem 0; border-bottom: 1px solid var(--color-border); }
+.template-item { display: flex; align-items: center; }
+.template-name {
+  flex: 1;
+  padding: 0.4rem 0.875rem;
+  background: none;
+  border: none;
+  text-align: left;
+  font-size: 0.8125rem;
   color: var(--color-heading);
-  letter-spacing: -0.01em;
+  cursor: pointer;
+  font-family: inherit;
 }
+.template-name:hover { background: var(--color-background-mute); }
+.template-del {
+  padding: 0 0.625rem;
+  background: none;
+  border: none;
+  color: var(--color-text-muted);
+  cursor: pointer;
+  font-size: 0.875rem;
+}
+.template-del:hover { color: var(--danger); }
+.template-empty { font-size: 0.8rem; color: var(--color-text-muted); padding: 0.625rem 0.875rem; }
+.template-save { display: flex; gap: 0.375rem; padding: 0.5rem 0.5rem; }
+.template-input {
+  flex: 1;
+  height: 28px;
+  padding: 0 0.5rem;
+  border: 1.5px solid var(--color-border);
+  border-radius: var(--radius-md);
+  background: var(--color-background);
+  color: var(--color-heading);
+  font-size: 0.775rem;
+  font-family: inherit;
+}
+.template-input:focus { outline: none; border-color: var(--accent); }
 
 /* ── Form fields ── */
 .field { display: flex; flex-direction: column; gap: 0.3rem; }
 .field label { font-size: 0.8rem; font-weight: 600; color: var(--color-heading); }
+.field-hint { font-size: 0.7rem; font-weight: 400; color: var(--color-text-muted); }
+.required { color: var(--danger); }
 .field input, .field textarea, .field select {
   padding: 0.45rem 0.625rem;
   border: 1.5px solid var(--color-border);
-  border-radius: var(--radius-md, 8px);
+  border-radius: var(--radius-md);
   background: var(--color-background);
   color: var(--color-heading);
   font-size: 0.875rem;
   font-family: inherit;
-  transition: border-color 0.15s, box-shadow 0.15s;
+  transition: border-color 0.15s;
 }
-.field input:focus, .field textarea:focus, .field select:focus {
-  outline: none;
-  border-color: var(--accent);
-  box-shadow: 0 0 0 3px rgba(91,95,222,0.10);
-}
+.field input:focus, .field textarea:focus, .field select:focus { outline: none; border-color: var(--accent); box-shadow: 0 0 0 3px rgba(91,95,222,0.10); }
 .field textarea { resize: vertical; min-height: 72px; }
-.field-row { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 0.75rem; }
-.form-actions { display: flex; justify-content: flex-end; gap: 0.5rem; margin-top: 0.25rem; }
+.field-row { display: grid; grid-template-columns: 1fr 1fr; gap: 0.75rem; }
 
-/* ── Chip selector ── */
+/* Chip selector */
 .chip-selector { display: flex; flex-wrap: wrap; gap: 0.375rem; }
 .chip-btn {
   padding: 0.2rem 0.625rem;
@@ -676,21 +1153,6 @@ function categoryName(catId: string | undefined) {
 .chip-btn:hover { border-color: var(--accent); color: var(--accent); }
 .chip-btn.selected { color: #fff; border-color: var(--accent); background: var(--accent); }
 
-/* ── States ── */
-.hint { color: var(--color-text); font-size: 0.875rem; padding: 1rem 0; }
-.empty {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 0.625rem;
-  padding: 4rem 2rem;
-  color: var(--color-text);
-  text-align: center;
-}
-.empty p { font-size: 0.875rem; }
-.empty button { margin-top: 0.5rem; }
-.error-msg { color: var(--danger); font-size: 0.8125rem; }
-
 /* ── Buttons ── */
 .btn-primary {
   display: inline-flex;
@@ -702,71 +1164,61 @@ function categoryName(catId: string | undefined) {
   background: var(--accent);
   color: #fff;
   border: none;
-  border-radius: var(--radius-md, 8px);
+  border-radius: var(--radius-md);
   font-size: 0.8375rem;
   font-weight: 600;
   cursor: pointer;
-  transition: background 0.15s, transform 0.1s;
+  transition: background 0.15s;
   box-shadow: 0 1px 4px rgba(91,95,222,0.25);
   white-space: nowrap;
 }
 .btn-primary:hover:not(:disabled) { background: var(--accent-hover); }
-.btn-primary:active:not(:disabled) { transform: scale(0.97); }
 .btn-primary:disabled { opacity: 0.5; cursor: not-allowed; }
+.btn-primary.sm { height: 28px; font-size: 0.775rem; padding: 0 0.625rem; }
 
 .btn-ghost {
   display: inline-flex;
   align-items: center;
-  height: 28px;
-  padding: 0 0.625rem;
+  gap: 0.375rem;
+  height: 36px;
+  padding: 0 0.875rem;
   background: transparent;
   color: var(--color-text);
   border: 1.5px solid var(--color-border);
-  border-radius: var(--radius-md, 8px);
-  font-size: 0.775rem;
+  border-radius: var(--radius-md);
+  font-size: 0.8375rem;
   font-weight: 500;
   cursor: pointer;
   transition: all 0.12s;
+  white-space: nowrap;
 }
-.btn-ghost:hover { background: var(--color-background-mute); border-color: var(--color-border-hover); color: var(--color-heading); }
+.btn-ghost:hover { background: var(--color-background-mute); }
+.btn-ghost.sm { height: 28px; font-size: 0.775rem; padding: 0 0.625rem; }
 
-.btn-danger {
+.btn-danger-ghost {
   display: inline-flex;
   align-items: center;
-  height: 28px;
-  padding: 0 0.625rem;
+  gap: 0.375rem;
+  height: 36px;
+  padding: 0 0.875rem;
   background: transparent;
   color: var(--danger);
   border: 1.5px solid rgba(239,68,68,0.3);
-  border-radius: var(--radius-md, 8px);
-  font-size: 0.775rem;
+  border-radius: var(--radius-md);
+  font-size: 0.8375rem;
   font-weight: 500;
   cursor: pointer;
   transition: all 0.12s;
+  white-space: nowrap;
 }
-.btn-danger:hover { background: var(--danger-light, #fef2f2); border-color: var(--danger); }
+.btn-danger-ghost:hover { background: var(--danger-light); border-color: var(--danger); }
+.btn-danger-ghost.sm { height: 28px; font-size: 0.775rem; padding: 0 0.625rem; }
 
-.small { font-size: 0.775rem; height: 28px; padding: 0 0.5rem; }
+.error-msg { color: var(--danger); font-size: 0.8125rem; }
 
-/* Screen-reader only */
-.sr-only {
-  position: absolute; width: 1px; height: 1px; padding: 0;
-  margin: -1px; overflow: hidden; clip: rect(0,0,0,0); white-space: nowrap; border: 0;
+@media (max-width: 640px) {
+  .field-row { grid-template-columns: 1fr; }
+  .filter-selects { gap: 0.375rem; }
+  .header-right { gap: 0.375rem; }
 }
-
-/* Task title (RouterLink) */
-.task-title {
-  font-size: 0.9rem;
-  font-weight: 600;
-  flex: 1;
-  color: var(--color-heading);
-  text-decoration: none;
-  line-height: 1.4;
-  min-width: 0;
-  overflow: hidden;
-  display: -webkit-box;
-  -webkit-line-clamp: 2;
-  -webkit-box-orient: vertical;
-}
-.task-title:hover { color: var(--accent); }
 </style>
