@@ -495,7 +495,7 @@ Resources:
         - ALLOW_REFRESH_TOKEN_AUTH
       AccessTokenValidity: 60       # 60 minutes
       IdTokenValidity: 60           # 60 minutes
-      RefreshTokenValidity: 7       # 7 days (default is 30)
+      RefreshTokenValidity: 1       # 1 day
       TokenValidityUnits:
         AccessToken: minutes
         IdToken: minutes
