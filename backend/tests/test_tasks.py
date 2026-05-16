@@ -288,3 +288,55 @@ class TestDeleteTask:
                            user_id='user-owner')
         resp = rest_api.app.resolve(event, {})
         assert resp['statusCode'] == 404
+
+
+class TestReminderAt:
+    def test_create_task_with_reminder(self, aws_env):
+        aws_env.seed_user('user-owner')
+        aws_env.seed_workspace('ws-1', 'user-owner')
+        future_ts = 9999999999
+        resp, data = _create_task(aws_env, 'ws-1', 'user-owner', reminderAt=future_ts)
+        assert resp['statusCode'] == 201
+        assert data['reminderAt'] == future_ts
+
+    def test_update_task_sets_reminder(self, aws_env):
+        aws_env.seed_user('user-owner')
+        aws_env.seed_workspace('ws-1', 'user-owner')
+        aws_env.seed_task('ws-1', 'task-1', 'user-owner')
+        future_ts = 9999999999
+        event = make_event('PUT', '/workspaces/ws-1/tasks/task-1',
+                           path_params={'ws_id': 'ws-1', 'task_id': 'task-1'},
+                           body={'reminderAt': future_ts}, user_id='user-owner')
+        resp = rest_api.app.resolve(event, {})
+        assert resp['statusCode'] == 200
+        assert json.loads(resp['body'])['reminderAt'] == future_ts
+
+    def test_update_task_clears_reminder_with_zero(self, aws_env):
+        aws_env.seed_user('user-owner')
+        aws_env.seed_workspace('ws-1', 'user-owner')
+        aws_env.seed_task('ws-1', 'task-1', 'user-owner', reminderAt=9999999999)
+        event = make_event('PUT', '/workspaces/ws-1/tasks/task-1',
+                           path_params={'ws_id': 'ws-1', 'task_id': 'task-1'},
+                           body={'reminderAt': 0}, user_id='user-owner')
+        resp = rest_api.app.resolve(event, {})
+        assert resp['statusCode'] == 200
+        assert json.loads(resp['body'])['reminderAt'] == 0
+
+    def test_get_task_returns_reminder(self, aws_env):
+        aws_env.seed_user('user-owner')
+        aws_env.seed_workspace('ws-1', 'user-owner')
+        future_ts = 9999999999
+        aws_env.seed_task('ws-1', 'task-1', 'user-owner', reminderAt=future_ts)
+        event = make_event('GET', '/workspaces/ws-1/tasks/task-1',
+                           path_params={'ws_id': 'ws-1', 'task_id': 'task-1'},
+                           user_id='user-owner')
+        resp = rest_api.app.resolve(event, {})
+        assert resp['statusCode'] == 200
+        assert json.loads(resp['body'])['reminderAt'] == future_ts
+
+    def test_create_task_without_reminder_has_no_reminder_field(self, aws_env):
+        aws_env.seed_user('user-owner')
+        aws_env.seed_workspace('ws-1', 'user-owner')
+        resp, data = _create_task(aws_env, 'ws-1', 'user-owner')
+        assert resp['statusCode'] == 201
+        assert data.get('reminderAt') is None

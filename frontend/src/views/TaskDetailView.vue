@@ -21,7 +21,7 @@ const error    = ref('')
 
 // ── Edit task ─────────────────────────────────────────────────────────────────
 const editing  = ref(false)
-const editForm = ref({ title: '', description: '', status: 'todo' as TaskStatus, priority: 'medium' as TaskPriority, dueDate: '' })
+const editForm = ref({ title: '', description: '', status: 'todo' as TaskStatus, priority: 'medium' as TaskPriority, dueDate: '', reminderAt: '' })
 const editError = ref('')
 const saving   = ref(false)
 
@@ -61,6 +61,9 @@ function openEdit() {
     dueDate:     task.value.dueDate
       ? new Date(task.value.dueDate * 1000).toISOString().slice(0, 10)
       : '',
+    reminderAt:  task.value.reminderAt
+      ? new Date(task.value.reminderAt * 1000).toISOString().slice(0, 16)
+      : '',
   }
   editError.value = ''
   editing.value   = true
@@ -78,6 +81,9 @@ async function saveEdit() {
       priority:    editForm.value.priority,
       dueDate:     editForm.value.dueDate
         ? Math.floor(new Date(editForm.value.dueDate).getTime() / 1000)
+        : null,
+      reminderAt:  editForm.value.reminderAt
+        ? Math.floor(new Date(editForm.value.reminderAt).getTime() / 1000)
         : null,
     })
     task.value  = updated
@@ -262,6 +268,10 @@ const subtasksDone = computed(() =>
                 <input v-model="editForm.dueDate" type="date" />
               </div>
             </div>
+            <div class="field">
+              <label>リマインダー</label>
+              <input v-model="editForm.reminderAt" type="datetime-local" />
+            </div>
             <p v-if="editError" class="error-msg" role="alert">{{ editError }}</p>
           </div>
           <div class="modal-footer">
@@ -444,6 +454,12 @@ const subtasksDone = computed(() =>
             <div v-if="task.dueDate" class="sidebar-row">
               <span class="sidebar-label">期限</span>
               <span class="sidebar-value">{{ formatDate(task.dueDate) }}</span>
+            </div>
+
+            <!-- Reminder -->
+            <div v-if="task.reminderAt" class="sidebar-row">
+              <span class="sidebar-label">リマインダー</span>
+              <span class="sidebar-value">{{ formatDateTime(task.reminderAt) }}</span>
             </div>
 
             <!-- Category -->
