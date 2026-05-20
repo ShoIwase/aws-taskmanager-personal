@@ -134,7 +134,11 @@ def _send_discord(webhook_url: str, notif_type: str, title: str, body: str) -> s
     }]}).encode()
     req = urllib.request.Request(
         webhook_url, data=payload,
-        headers={'Content-Type': 'application/json'}, method='POST',
+        headers={
+            'Content-Type': 'application/json',
+            'User-Agent': 'DiscordBot (https://discord.com/developers/docs/resources/webhook, 10)',
+        },
+        method='POST',
     )
     try:
         with urllib.request.urlopen(req, timeout=5):
