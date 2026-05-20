@@ -29,9 +29,37 @@ Resources:
       ManagedPolicyArns:
         - arn:aws:iam::aws:policy/AdministratorAccess
 
+  # === ECR Repository (created here so it exists before the first image build) ===
+  EcrRepository:
+    Type: AWS::ECR::Repository
+    Properties:
+      RepositoryName: taskmanager-reminder
+      ImageScanningConfiguration:
+        ScanOnPush: true
+      LifecyclePolicy:
+        LifecyclePolicyText: |
+          {
+            "rules": [{
+              "rulePriority": 1,
+              "description": "Keep only the 10 most recent images",
+              "selection": {
+                "tagStatus": "any",
+                "countType": "imageCountMoreThan",
+                "countNumber": 10
+              },
+              "action": { "type": "expire" }
+            }]
+          }
+
 Outputs:
   GitHubActionsRoleArn:
     Description: GitHub Actions IAM Role ARN
     Value: !GetAtt GitHubActionsRole.Arn
     Export:
       Name: TaskManagerGitHubActionsRoleArn
+
+  EcrRepositoryUri:
+    Description: ECR repository URI for the reminder worker image
+    Value: !GetAtt EcrRepository.RepositoryUri
+    Export:
+      Name: TaskManagerEcrRepositoryUri
