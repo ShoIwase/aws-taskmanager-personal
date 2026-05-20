@@ -199,7 +199,7 @@ jobs:
 
   build-push-ecs-image:
     runs-on: ubuntu-latest
-    needs: [test-backend, test-frontend, deploy-iam-resources]
+    needs: [test-backend, test-frontend]
     outputs:
       image-uri: ${{ steps.push.outputs.image-uri }}
     steps:
@@ -215,12 +215,18 @@ jobs:
       - name: Login to Amazon ECR
         uses: aws-actions/amazon-ecr-login@v2
 
+      - name: Ensure ECR repository exists
+        run: |
+          aws ecr describe-repositories --region ap-northeast-1 \
+            --repository-names taskmanager-reminder 2>/dev/null \
+          || aws ecr create-repository --region ap-northeast-1 \
+            --repository-name taskmanager-reminder \
+            --image-scanning-configuration scanOnPush=true
+
       - name: Build and push Docker image
         id: push
         run: |
-          ECR_URI=$(aws cloudformation list-exports --region ap-northeast-1 \
-            --query 'Exports[?Name==`TaskManagerEcrRepositoryUri`].Value' --output text)
-          IMAGE_URI="${ECR_URI}:${{ github.sha }}"
+          IMAGE_URI=522814726651.dkr.ecr.ap-northeast-1.amazonaws.com/taskmanager-reminder:${{ github.sha }}
           docker build -t "$IMAGE_URI" ecs-task/
           docker push "$IMAGE_URI"
           echo "image-uri=$IMAGE_URI" >> "$GITHUB_OUTPUT"
