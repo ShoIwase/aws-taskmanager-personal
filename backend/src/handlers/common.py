@@ -140,7 +140,11 @@ def _send_discord(webhook_url: str, notif_type: str, title: str, body: str) -> s
         with urllib.request.urlopen(req, timeout=5):
             return None
     except urllib.error.HTTPError as e:
-        msg = f'Discord HTTP {e.code}: {e.reason}'
+        try:
+            detail = e.read().decode('utf-8', errors='replace')[:300]
+        except Exception:
+            detail = e.reason
+        msg = f'Discord HTTP {e.code}: {detail}'
         logger.warning(f'Discord send failed: {msg}')
         return msg
     except Exception as e:
