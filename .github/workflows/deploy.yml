@@ -199,7 +199,7 @@ jobs:
 
   build-push-ecs-image:
     runs-on: ubuntu-latest
-    needs: [test-backend, test-frontend]
+    needs: [test-backend, test-frontend, deploy-iam-resources]
     outputs:
       image-uri: ${{ steps.push.outputs.image-uri }}
     steps:
@@ -218,7 +218,9 @@ jobs:
       - name: Build and push Docker image
         id: push
         run: |
-          IMAGE_URI=522814726651.dkr.ecr.ap-northeast-1.amazonaws.com/taskmanager-reminder:${{ github.sha }}
+          ECR_URI=$(aws cloudformation list-exports --region ap-northeast-1 \
+            --query 'Exports[?Name==`TaskManagerEcrRepositoryUri`].Value' --output text)
+          IMAGE_URI="${ECR_URI}:${{ github.sha }}"
           docker build -t "$IMAGE_URI" ecs-task/
           docker push "$IMAGE_URI"
           echo "image-uri=$IMAGE_URI" >> "$GITHUB_OUTPUT"
