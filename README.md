@@ -1,11 +1,11 @@
 # AWS TaskManager
 
-Personal task management app built on AWS serverless infrastructure.
+AWS サーバーレス構成で作ったパーソナルタスク管理アプリ。
 
-## Architecture
+## アーキテクチャ
 
 ```
-Browser
+ブラウザ
   │
   ├─ HTTPS ──► CloudFront ──► S3  (Vue 3 SPA)
   │
@@ -15,38 +15,38 @@ Browser
   └─ WSS ────► API Gateway ──► Lambda (Python)  ──► DynamoDB (Connections)
                                                  ──► ElastiCache Redis
 
-EventBridge Scheduler (hourly)
-  └─► ECS Fargate (reminder worker) ──► DynamoDB
-                                    ──► Discord Webhook
+EventBridge Scheduler (毎時)
+  └─► ECS Fargate (リマインダーワーカー) ──► DynamoDB
+                                         ──► Discord Webhook
 ```
 
-## Stack
+## 技術スタック
 
-| Layer | Technology |
+| 層 | 技術 |
 |---|---|
-| Frontend | Vue 3, TypeScript, Vite, Pinia, Vue Router |
-| Backend | Python 3.12, AWS Lambda, SAM, AWS Lambda Powertools, Pydantic v2 |
-| Database | DynamoDB (on-demand) |
-| Auth | Amazon Cognito (JWT validated at API Gateway) |
-| Realtime | API Gateway WebSocket + ElastiCache Redis |
-| Hosting | S3 + CloudFront (OAC) |
-| Reminders | ECS Fargate + EventBridge Scheduler |
-| Notifications | In-app + Discord Webhook |
+| フロントエンド | Vue 3, TypeScript, Vite, Pinia, Vue Router |
+| バックエンド | Python 3.12, AWS Lambda, SAM, AWS Lambda Powertools, Pydantic v2 |
+| DB | DynamoDB (オンデマンド) |
+| 認証 | Amazon Cognito（JWT検証は API Gateway が担当） |
+| リアルタイム | API Gateway WebSocket + ElastiCache Redis |
+| ホスティング | S3 + CloudFront (OAC) |
+| リマインダー | ECS Fargate + EventBridge Scheduler |
+| 通知 | アプリ内通知 + Discord Webhook |
 | IaC | CloudFormation + AWS SAM |
-| CI/CD | GitHub Actions (OIDC — no static credentials) |
+| CI/CD | GitHub Actions (OIDC — 静的認証情報不要) |
 
-## Directory Structure
+## ディレクトリ構成
 
 ```
 .
-├── .github/workflows/deploy.yml   # CI/CD pipeline
+├── .github/workflows/deploy.yml   # CI/CD パイプライン
 ├── backend/
-│   ├── sam-template.yaml          # SAM template (REST + WebSocket APIs)
+│   ├── sam-template.yaml          # SAM テンプレート (REST + WebSocket API)
 │   ├── src/handlers/
-│   │   ├── rest_api.py            # Lambda entrypoint
-│   │   ├── websocket.py           # WebSocket handler
-│   │   ├── common.py              # Shared helpers
-│   │   └── routes/                # One module per resource
+│   │   ├── rest_api.py            # Lambda エントリポイント
+│   │   ├── websocket.py           # WebSocket ハンドラ
+│   │   ├── common.py              # 共通ヘルパー
+│   │   └── routes/                # リソース別モジュール
 │   │       ├── auth.py
 │   │       ├── tasks.py
 │   │       ├── workspaces.py
@@ -56,72 +56,71 @@ EventBridge Scheduler (hourly)
 │   │       ├── comments.py
 │   │       ├── notifications.py
 │   │       └── settings.py
-│   └── tests/                     # pytest (moto for DynamoDB mocking)
+│   └── tests/                     # pytest (moto で DynamoDB モック)
 ├── ecs-task/
-│   ├── reminder.py                # Reminder worker (runs hourly via EventBridge)
+│   ├── reminder.py                # リマインダーワーカー (EventBridge で毎時起動)
 │   ├── Dockerfile
 │   └── requirements.txt
 ├── frontend/
 │   ├── src/
-│   │   ├── api/                   # Typed API client + type definitions
-│   │   ├── stores/                # Pinia stores (auth, workspace, task, notification)
-│   │   ├── composables/           # useWebSocket (auto-reconnect with backoff)
-│   │   ├── views/                 # Page components
-│   │   └── router/                # Vue Router with auth guard
+│   │   ├── api/                   # 型付き API クライアント + 型定義
+│   │   ├── stores/                # Pinia ストア (auth, workspace, task, notification)
+│   │   ├── composables/           # useWebSocket (指数バックオフ自動再接続)
+│   │   ├── views/                 # ページコンポーネント
+│   │   └── router/                # Vue Router (認証ガード付き)
 │   └── ...
 └── infrastructure/
-    ├── iam.yaml                   # GitHub Actions OIDC role + ECR repository
+    ├── iam.yaml                   # GitHub Actions OIDC ロール
     ├── base-infrastructure.yaml   # DynamoDB, Cognito, S3, CloudFront, VPC, ElastiCache
-    ├── rest-api-role.yaml         # Lambda execution role (REST)
-    ├── websocket-role.yaml        # Lambda execution role (WebSocket)
-    ├── sam-template.yaml          → see backend/sam-template.yaml
-    └── ecs-reminder.yaml          # ECS cluster, task definition, EventBridge schedule
+    ├── rest-api-role.yaml         # Lambda 実行ロール (REST)
+    ├── websocket-role.yaml        # Lambda 実行ロール (WebSocket)
+    └── ecs-reminder.yaml          # ECS クラスタ, タスク定義, EventBridge スケジュール
 ```
 
-## Features
+## 機能一覧
 
-- **Tasks** — Create, update, delete with status, priority, due date, reminder
-- **Subtasks** — Nested task hierarchy with progress bar
-- **Assignees** — Assign workspace members to tasks
-- **Categories & Tags** — Organize tasks with color-coded labels
-- **Comments** — Per-task comment thread
-- **Workspaces** — Multi-workspace with role-based access (owner / admin / member / viewer)
-- **Realtime** — WebSocket push for task create/update/delete events
-- **Reminders** — Set a `reminderAt` timestamp; ECS worker fires in-app + Discord notifications hourly
-- **Discord** — Per-workspace webhook with configurable event subscriptions
-- **Notifications** — In-app notification feed with read/unread state (90-day TTL)
-- **Auth** — Cognito sign-up / login / forgot password (no email verification required)
+- **タスク** — 作成・更新・削除。ステータス / 優先度 / 期限 / リマインダー対応
+- **サブタスク** — 階層構造。進捗バー表示
+- **担当者** — ワークスペースメンバーをタスクにアサイン
+- **カテゴリ & タグ** — カラー付きラベルで整理
+- **コメント** — タスクごとのコメントスレッド
+- **ワークスペース** — 複数ワークスペース対応。ロール制御 (owner / admin / member / viewer)
+- **リアルタイム** — タスクの作成・更新・削除を WebSocket でプッシュ
+- **リマインダー** — `reminderAt` を設定すると ECS ワーカーがアプリ内通知 + Discord 通知を送信（毎時チェック）
+- **Discord** — ワークスペース単位の Webhook。通知イベントを個別に設定可能
+- **アプリ内通知** — 既読・未読管理付き通知フィード（TTL 90日）
+- **認証** — Cognito でサインアップ / ログイン / パスワードリセット（メール認証不要）
 
-## Local Development
+## ローカル開発
 
-### Backend
+### バックエンド
 
 ```bash
 cd backend
 pip install -r requirements-dev.txt
-pytest                      # all tests (moto mocks AWS)
-pytest tests/test_tasks.py  # single file
+pytest                      # 全テスト (moto が AWS をモック)
+pytest tests/test_tasks.py  # ファイル指定
 ```
 
-### Frontend
+### フロントエンド
 
 ```bash
 cd frontend
-cp .env.example .env.local  # fill in API/WS endpoints after deploying
+cp .env.example .env.local  # デプロイ後に API / WS エンドポイントを記入
 npm install
-npm run dev                 # Vite dev server → http://localhost:5173
-npm run test:unit           # Vitest unit tests
+npm run dev                 # Vite 開発サーバー → http://localhost:5173
+npm run test:unit           # Vitest ユニットテスト
 npm run type-check          # vue-tsc
 npm run lint                # oxlint + ESLint
 ```
 
-## First-Time Deployment
+## 初回デプロイ
 
-> Subsequent deploys are handled automatically by `git push` to `main`.
+> 2回目以降は `main` への push で自動デプロイされる。
 
-### 1. Bootstrap the IAM role (one-time, manual)
+### 1. IAM ロールのブートストラップ（初回のみ・手動）
 
-The GitHub Actions OIDC role must exist before CI can run. Deploy it once from your machine:
+CI が動く前に GitHub Actions OIDC ロールが必要。手元から1回だけ実行：
 
 ```bash
 aws cloudformation deploy \
@@ -132,39 +131,39 @@ aws cloudformation deploy \
   --parameter-overrides EnvironmentName=prod
 ```
 
-### 2. Set GitHub Secrets
+### 2. GitHub Secrets の設定
 
-| Secret | Description |
+| Secret | 内容 |
 |---|---|
-| `ACM_CERTIFICATE_ARN` | ACM certificate ARN (us-east-1) for the custom domain |
-| `ROUTE53_HOSTED_ZONE_ID` | Route 53 hosted zone ID for DNS record creation |
+| `ACM_CERTIFICATE_ARN` | カスタムドメイン用 ACM 証明書 ARN (us-east-1) |
+| `ROUTE53_HOSTED_ZONE_ID` | Route 53 ホストゾーン ID |
 
-### 3. Push to `main`
+### 3. `main` に push
 
-The pipeline deploys in this order:
+パイプラインのデプロイ順序：
 
 ```
-IAM → REST API Role → WebSocket Role
-  └─► Base Infrastructure (DynamoDB, Cognito, S3, CloudFront, VPC)
-        └─► Backend (SAM)     ─┐
-        └─► ECS Image Build    ├─► ECS Reminder Stack
-        └─► Frontend (S3 sync)─┘
+IAM → REST API ロール → WebSocket ロール
+  └─► ベースインフラ (DynamoDB, Cognito, S3, CloudFront, VPC)
+        └─► バックエンド (SAM)        ─┐
+        └─► ECS イメージビルド・プッシュ ├─► ECS リマインダースタック
+        └─► フロントエンド (S3 sync)  ─┘
 ```
 
-## CI/CD Pipeline
+## CI/CD パイプライン
 
-All jobs use OIDC (`aws-actions/configure-aws-credentials`) — no static AWS credentials stored in GitHub.
+全ジョブで OIDC 認証（`aws-actions/configure-aws-credentials`）を使用。静的な AWS 認証情報は GitHub に保存しない。
 
-The frontend build injects `VITE_API_ENDPOINT` and `VITE_WS_ENDPOINT` from CloudFormation exports at build time, so `.env.local` is only needed for local development.
+フロントエンドのビルド時に `VITE_API_ENDPOINT` と `VITE_WS_ENDPOINT` を CloudFormation エクスポートから注入するため、`.env.local` はローカル開発専用。
 
-## DynamoDB Key Patterns
+## DynamoDB テーブル設計
 
-| Table | PK | SK | Notable GSIs |
+| テーブル | PK | SK | 主な GSI |
 |---|---|---|---|
 | Users | `userId` | — | `EmailIdx` |
 | Workspaces | `workspaceId` | — | — |
 | WorkspaceMembers | `workspaceId` | `userId` | `UserMembershipIndex` |
-| Tasks | `workspaceId` | `taskId` | `ParentIdIdx` (subtasks) |
+| Tasks | `workspaceId` | `taskId` | `ParentIdIdx`（サブタスク用） |
 | TaskAssignees | `taskId` | `userId` | `UserWorkspaceIdx` |
 | TaskTags | `taskId` | `tagId` | — |
 | Categories | `workspaceId` | `categoryId` | — |
