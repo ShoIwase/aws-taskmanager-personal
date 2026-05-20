@@ -113,8 +113,8 @@ def require_membership(ws_id: str, user_id: str, min_role: str = 'viewer') -> di
     return item
 
 # ── Notification helpers ──────────────────────────────────────────────────────
-def _send_discord(webhook_url: str, notif_type: str, title: str, body: str) -> bool:
-    """Send a Discord notification. Returns True on success, False on failure."""
+def _send_discord(webhook_url: str, notif_type: str, title: str, body: str) -> str | None:
+    """Send a Discord notification. Returns None on success, error string on failure."""
     import urllib.request, urllib.error
     COLOR_MAP = {
         'task_assigned':       0x6366f1,
@@ -138,10 +138,15 @@ def _send_discord(webhook_url: str, notif_type: str, title: str, body: str) -> b
     )
     try:
         with urllib.request.urlopen(req, timeout=5):
-            return True
+            return None
+    except urllib.error.HTTPError as e:
+        msg = f'Discord HTTP {e.code}: {e.reason}'
+        logger.warning(f'Discord send failed: {msg}')
+        return msg
     except Exception as e:
-        logger.warning(f'Discord send failed: {e}')
-        return False
+        msg = str(e)
+        logger.warning(f'Discord send failed: {msg}')
+        return msg
 
 def create_notification(
     user_id: str,
