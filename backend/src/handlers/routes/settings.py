@@ -110,12 +110,12 @@ def test_discord_settings(ws_id: str):
     if not ds or not ds.get('webhookUrl'):
         return err('Discord Webhook URLが設定されていません', 400)
 
-    success = _send_discord(
+    error = _send_discord(
         ds['webhookUrl'],
         'task_assigned',
         '🔔 テスト送信',
         'TaskManagerからのテスト通知です。Discord設定が正常に機能しています。',
     )
-    if not success:
-        return err('Discordへの送信に失敗しました。Webhook URLが正しいか確認してください。', 502)
+    if error:
+        return err(f'Discordへの送信に失敗しました: {error}', 502)
     return ok({'message': 'テストメッセージを送信しました'})
