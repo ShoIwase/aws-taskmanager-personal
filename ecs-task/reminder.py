@@ -197,7 +197,7 @@ def main() -> None:
             ds = get_discord_settings(ws_id)
             if ds:
                 events = ds.get('events', [])
-                if not events or 'reminder' in events:
+                if not events or 'task_reminder' in events:
                     send_discord_embed(
                         ds['webhookUrl'],
                         f'⏰ リマインダー: {title}',
@@ -238,7 +238,7 @@ def main() -> None:
             if not ds:
                 continue
             events = ds.get('events', [])
-            if events and 'due_soon' not in events:
+            if events and 'task_due_soon' not in events:
                 continue
 
             lines = []
