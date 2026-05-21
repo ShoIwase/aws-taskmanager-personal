@@ -194,7 +194,7 @@ async function deleteTag(tag: Tag) {
         </li>
       </ul>
       <div class="add-row">
-        <input v-model="catName" type="text" placeholder="カテゴリ名" maxlength="50" @keyup.enter="addCategory" />
+        <input v-model="catName" type="text" placeholder="カテゴリ名" maxlength="50" @keyup.enter="!$event.isComposing && addCategory()" @input="catError = ''" />
         <input v-model="catColor" type="color" class="color-picker" />
         <button class="btn-primary small" :disabled="catSaving" @click="addCategory">追加</button>
       </div>
@@ -212,7 +212,7 @@ async function deleteTag(tag: Tag) {
         </li>
       </ul>
       <div class="add-row">
-        <input v-model="tagName" type="text" placeholder="タグ名" maxlength="50" @keyup.enter="addTag" />
+        <input v-model="tagName" type="text" placeholder="タグ名" maxlength="50" @keyup.enter="!$event.isComposing && addTag()" @input="tagError = ''" />
         <input v-model="tagColor" type="color" class="color-picker" />
         <button class="btn-primary small" :disabled="tagSaving" @click="addTag">追加</button>
       </div>

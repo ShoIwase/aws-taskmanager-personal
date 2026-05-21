@@ -311,7 +311,7 @@ function categoryName(catId: string | undefined) {
 </script>
 
 <template>
-  <div class="page">
+  <div class="page" :class="{ 'kanban-mode': viewMode === 'kanban' }">
     <!-- ── Page header ── -->
     <div class="page-header">
       <div class="header-left">
@@ -698,6 +698,7 @@ function categoryName(catId: string | undefined) {
 
 <style scoped>
 .page { max-width: 960px; }
+.page.kanban-mode { max-width: none; }
 
 /* ── Header ── */
 .page-header {
