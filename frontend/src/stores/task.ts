@@ -25,7 +25,9 @@ export const useTaskStore = defineStore('task', () => {
 
   async function create(wsId: string, req: TaskCreateRequest): Promise<Task> {
     const task = await tasksApi.create(wsId, req)
-    list.value = [task, ...list.value]
+    if (!list.value.find(t => t.taskId === task.taskId)) {
+      list.value = [task, ...list.value]
+    }
     return task
   }
 
