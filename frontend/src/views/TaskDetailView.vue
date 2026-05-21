@@ -197,6 +197,10 @@ const categoryName = computed(() => {
 const subtasksDone = computed(() =>
   (task.value?.subtasks ?? []).filter(s => s.status === 'done').length
 )
+
+function memberName(userId: string): string {
+  return wsStore.memberList.find(m => m.userId === userId)?.displayName ?? userId
+}
 </script>
 
 <template>
@@ -367,9 +371,9 @@ const subtasksDone = computed(() =>
             <ul v-if="comments.length" class="comment-list">
               <li v-for="c in comments" :key="c.commentId" class="comment-item">
                 <div class="comment-header">
-                  <div class="comment-avatar">{{ c.createdBy.slice(0,1).toUpperCase() }}</div>
+                  <div class="comment-avatar">{{ memberName(c.createdBy).slice(0,1).toUpperCase() }}</div>
                   <div class="comment-meta">
-                    <span class="comment-author">{{ c.createdBy }}</span>
+                    <span class="comment-author">{{ memberName(c.createdBy) }}</span>
                     <span class="comment-date">{{ formatDateTime(c.createdAt) }}</span>
                   </div>
                   <div class="comment-actions">
