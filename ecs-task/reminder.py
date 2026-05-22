@@ -23,6 +23,8 @@ from decimal import Decimal
 
 logging.basicConfig(level=logging.INFO, format='%(levelname)s %(message)s')
 logger = logging.getLogger(__name__)
+logger.setLevel(logging.INFO)
+logging.getLogger().setLevel(logging.INFO)
 
 # ── AWS clients ───────────────────────────────────────────────────────────────
 dynamodb = boto3.resource('dynamodb')
@@ -179,8 +181,8 @@ def main() -> None:
         due_ts  = _int(task.get('dueDate', 0))
         due_str = time.strftime('%Y-%m-%d', time.localtime(due_ts)) if due_ts else '未設定'
 
-        # In-app notifications for each assignee
-        assignees = get_assignees(ws_id, task_id)
+        # In-app notifications for each assignee (fall back to creator if none assigned)
+        assignees = get_assignees(ws_id, task_id) or ([task['createdBy']] if task.get('createdBy') else [])
         for uid in assignees:
             try:
                 create_notification(
