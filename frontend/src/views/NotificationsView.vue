@@ -1,8 +1,10 @@
 <script setup lang="ts">
 import { onMounted } from 'vue'
+import { useRouter } from 'vue-router'
 import { useNotificationStore } from '@/stores/notification'
 
-const store = useNotificationStore()
+const store  = useNotificationStore()
+const router = useRouter()
 
 onMounted(() => store.fetchAll())
 
@@ -10,8 +12,26 @@ function formatDate(ts: number) {
   return new Date(ts * 1000).toLocaleString('ja-JP')
 }
 
-async function markOne(id: string) {
-  await store.markRead([id])
+function notifIcon(type: string): string {
+  const icons: Record<string, string> = {
+    reminder:            '⏰',
+    task_overdue:        '📅',
+    comment_added:       '💬',
+    task_status_changed: '🔄',
+    task_assigned:       '👤',
+    workspace_invited:   '📨',
+  }
+  return icons[type] ?? '🔔'
+}
+
+async function openNotif(n: { notificationId: string; isRead: boolean; metadata?: Record<string, string> }) {
+  if (!n.isRead) {
+    await store.markRead([n.notificationId])
+  }
+  const { taskId, workspaceId } = n.metadata ?? {}
+  if (workspaceId && taskId) {
+    router.push(`/workspaces/${workspaceId}/tasks/${taskId}`)
+  }
 }
 </script>
 
@@ -37,15 +57,16 @@ async function markOne(id: string) {
         v-for="n in store.list"
         :key="n.notificationId"
         class="notif-item"
-        :class="{ unread: !n.isRead }"
-        :role="!n.isRead ? 'button' : undefined"
-        :tabindex="!n.isRead ? 0 : undefined"
-        :aria-label="!n.isRead ? `${n.title}（未読）既読にする` : n.title"
-        @click="!n.isRead && markOne(n.notificationId)"
-        @keydown.enter="!n.isRead && markOne(n.notificationId)"
-        @keydown.space.prevent="!n.isRead && markOne(n.notificationId)"
+        :class="{ unread: !n.isRead, navigable: !!(n.metadata?.taskId) }"
+        role="button"
+        tabindex="0"
+        :aria-label="`${n.title}${!n.isRead ? '（未読）' : ''}`"
+        @click="openNotif(n)"
+        @keydown.enter="openNotif(n)"
+        @keydown.space.prevent="openNotif(n)"
       >
         <div class="notif-title">
+          <span class="notif-icon" aria-hidden="true">{{ notifIcon(n.type) }}</span>
           {{ n.title }}
           <span v-if="!n.isRead" class="unread-dot" aria-hidden="true"></span>
         </div>
@@ -70,13 +91,17 @@ async function markOne(id: string) {
   flex-direction: column;
   gap: 0.25rem;
   cursor: default;
+  transition: box-shadow 0.12s, background 0.12s;
 }
+.notif-item.navigable { cursor: pointer; }
+.notif-item.navigable:hover { box-shadow: var(--shadow-sm); background: var(--color-background-mute); }
 .notif-item.unread {
   border-left: 3px solid var(--accent);
-  cursor: pointer;
   background: var(--accent-light);
 }
+.notif-item.unread:hover { background: var(--accent-light); }
 .notif-title { font-size: 0.9rem; font-weight: 600; color: var(--color-heading); display: flex; align-items: center; gap: 0.4rem; }
+.notif-icon { font-size: 1rem; line-height: 1; flex-shrink: 0; }
 .unread-dot {
   display: inline-block;
   width: 7px;

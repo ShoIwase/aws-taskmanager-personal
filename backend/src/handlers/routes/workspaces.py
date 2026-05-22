@@ -6,7 +6,8 @@ from common import (
     ok, err, validation_err, tbl, get_user_id, require_membership, new_id, now_ts, broadcast,
     Key, Attr, dynamodb,
     WORKSPACES_TABLE, WORKSPACE_MEMBERS_TABLE, TASKS_TABLE, TASK_ASSIGNEES_TABLE,
-    NOTIFICATIONS_TABLE,
+    TASK_TAGS_TABLE, COMMENTS_TABLE, CATEGORIES_TABLE, TAGS_TABLE,
+    DISCORD_SETTINGS_TABLE, NOTIFICATIONS_TABLE,
 )
 
 router = Router()
@@ -205,6 +206,57 @@ def update_workspace(ws_id: str):
     return ok(updated)
 
 
+def _cascade_delete_workspace(ws_id: str) -> None:
+    """Delete all data associated with a workspace."""
+    # 1. All tasks (PK = workspaceId, so query is efficient)
+    tasks = tbl(TASKS_TABLE).query(
+        KeyConditionExpression=Key('workspaceId').eq(ws_id),
+    ).get('Items', [])
+    for task in tasks:
+        task_id = task['taskId']
+        for table_name, sk_name in [
+            (TASK_ASSIGNEES_TABLE, 'userId'),
+            (TASK_TAGS_TABLE,      'tagId'),
+            (COMMENTS_TABLE,       'commentId'),
+        ]:
+            related = tbl(table_name).query(
+                KeyConditionExpression=Key('taskId').eq(task_id),
+            ).get('Items', [])
+            if related:
+                with tbl(table_name).batch_writer() as bw:
+                    for item in related:
+                        bw.delete_item(Key={'taskId': task_id, sk_name: item[sk_name]})
+    if tasks:
+        with tbl(TASKS_TABLE).batch_writer() as bw:
+            for task in tasks:
+                bw.delete_item(Key={'workspaceId': ws_id, 'taskId': task['taskId']})
+
+    # 2. Members
+    members = tbl(WORKSPACE_MEMBERS_TABLE).query(
+        KeyConditionExpression=Key('workspaceId').eq(ws_id),
+    ).get('Items', [])
+    if members:
+        with tbl(WORKSPACE_MEMBERS_TABLE).batch_writer() as bw:
+            for m in members:
+                bw.delete_item(Key={'workspaceId': ws_id, 'userId': m['userId']})
+
+    # 3. Categories and Tags
+    for table_name, sk_name in [
+        (CATEGORIES_TABLE, 'categoryId'),
+        (TAGS_TABLE,       'tagId'),
+    ]:
+        items = tbl(table_name).query(
+            KeyConditionExpression=Key('workspaceId').eq(ws_id),
+        ).get('Items', [])
+        if items:
+            with tbl(table_name).batch_writer() as bw:
+                for item in items:
+                    bw.delete_item(Key={'workspaceId': ws_id, sk_name: item[sk_name]})
+
+    # 4. Discord settings
+    tbl(DISCORD_SETTINGS_TABLE).delete_item(Key={'workspaceId': ws_id})
+
+
 @router.delete('/workspaces/<ws_id>')
 def delete_workspace(ws_id: str):
     try:
@@ -217,5 +269,6 @@ def delete_workspace(ws_id: str):
     except (ValueError, PermissionError) as e:
         return err(str(e), 403)
 
+    _cascade_delete_workspace(ws_id)
     tbl(WORKSPACES_TABLE).delete_item(Key={'workspaceId': ws_id})
     return ok({'message': 'Workspace deleted'})
