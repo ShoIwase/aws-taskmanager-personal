@@ -159,13 +159,14 @@ describe('NotificationsView', () => {
     expect(li.attributes('tabindex')).toBe('0')
   })
 
-  it('read item has no role="button"', async () => {
+  it('read item also has role="button" (navigable to task)', async () => {
     vi.mocked(client.notifications.list).mockResolvedValueOnce({
       notifications: [makeNotif({ isRead: true })],
     })
     const wrapper = mountView()
     await flushPromises()
     const li = wrapper.find('li.notif-item')
-    expect(li.attributes('role')).toBeUndefined()
+    expect(li.attributes('role')).toBe('button')
+    expect(li.attributes('tabindex')).toBe('0')
   })
 })
