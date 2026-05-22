@@ -480,7 +480,7 @@ function categoryName(catId: string | undefined) {
                 </div>
                 <p v-else class="template-empty">テンプレートなし</p>
                 <div class="template-save">
-                  <input v-model="templateName" placeholder="テンプレート名…" class="template-input" @keyup.enter="saveTemplate" />
+                  <input v-model="templateName" placeholder="テンプレート名…" class="template-input" @keyup.enter="!$event.isComposing && saveTemplate()" />
                   <button class="btn-primary sm" :disabled="!templateName.trim()" @click="saveTemplate">保存</button>
                 </div>
               </div>

@@ -98,7 +98,7 @@ function initials(name: string, email: string) {
                 type="email"
                 placeholder="user@example.com"
                 autofocus
-                @keyup.enter="invite"
+                @keyup.enter="!$event.isComposing && invite()"
               />
             </div>
 
