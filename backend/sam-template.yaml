@@ -462,6 +462,46 @@ Resources:
         ThrottlingBurstLimit: 50
         ThrottlingRateLimit: 10
 
+  # =========================================================
+  # Reminder Worker (EventBridge → Lambda, every 5 minutes)
+  # =========================================================
+  ReminderFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      FunctionName: !Sub 'TaskManager-Reminder-${EnvironmentName}'
+      CodeUri: ../ecs-task/
+      Handler: reminder.lambda_handler
+      MemorySize: 256
+      Timeout: 120
+      Environment:
+        Variables:
+          NOTIFY_WINDOW_SECONDS: '86400'
+      Policies:
+        - Statement:
+            - Effect: Allow
+              Action: [dynamodb:Scan, dynamodb:Query, dynamodb:GetItem]
+              Resource:
+                - !Sub 'arn:aws:dynamodb:${AWS::Region}:${AWS::AccountId}:table/TaskManager-Tasks-${EnvironmentName}'
+                - !Sub 'arn:aws:dynamodb:${AWS::Region}:${AWS::AccountId}:table/TaskManager-Tasks-${EnvironmentName}/index/*'
+                - !Sub 'arn:aws:dynamodb:${AWS::Region}:${AWS::AccountId}:table/TaskManager-TaskAssignees-${EnvironmentName}'
+                - !Sub 'arn:aws:dynamodb:${AWS::Region}:${AWS::AccountId}:table/TaskManager-TaskAssignees-${EnvironmentName}/index/*'
+                - !Sub 'arn:aws:dynamodb:${AWS::Region}:${AWS::AccountId}:table/TaskManager-DiscordSettings-${EnvironmentName}'
+            - Effect: Allow
+              Action: [dynamodb:PutItem]
+              Resource:
+                - !Sub 'arn:aws:dynamodb:${AWS::Region}:${AWS::AccountId}:table/TaskManager-Notifications-${EnvironmentName}'
+            - Effect: Allow
+              Action: [dynamodb:UpdateItem]
+              Resource:
+                - !Sub 'arn:aws:dynamodb:${AWS::Region}:${AWS::AccountId}:table/TaskManager-Tasks-${EnvironmentName}'
+      Events:
+        ReminderSchedule:
+          Type: ScheduleV2
+          Properties:
+            ScheduleExpression: 'rate(5 minutes)'
+            FlexibleTimeWindow:
+              Mode: 'OFF'
+
 Outputs:
   RestApiEndpoint:
     Value: !Sub 'https://${TaskManagerApi}.execute-api.${AWS::Region}.amazonaws.com/${EnvironmentName}'
