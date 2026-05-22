@@ -76,19 +76,21 @@ def create_comment(ws_id: str, task_id: str):
     }
     tbl(COMMENTS_TABLE).put_item(Item=item)
 
-    # Notify task assignees about new comment
+    # Notify task assignees (or creator) about new comment
     assignees = [i['userId'] for i in tbl(TASK_ASSIGNEES_TABLE).query(
         KeyConditionExpression=Key('taskId').eq(task_id),
     ).get('Items', [])]
+    recipients = [uid for uid in assignees if uid != user_id]
+    if not recipients and task.get('createdBy') and task['createdBy'] != user_id:
+        recipients = [task['createdBy']]
     task_title = task.get('title', '')
-    for uid in assignees:
-        if uid != user_id:
-            create_notification(
-                uid, 'comment_added',
-                'コメントが追加されました',
-                f'「{task_title}」に新しいコメントが追加されました。',
-                {'taskId': task_id, 'workspaceId': ws_id},
-            )
+    for uid in recipients:
+        create_notification(
+            uid, 'comment_added',
+            'コメントが追加されました',
+            f'「{task_title}」に新しいコメントが追加されました。',
+            {'taskId': task_id, 'workspaceId': ws_id},
+        )
 
     broadcast(ws_id, {
         'event':   'comment_created',
