@@ -101,7 +101,7 @@ const ROLE_COLORS: Record<string, string> = {
                 placeholder="例: プロジェクトA"
                 maxlength="100"
                 autofocus
-                @keyup.enter="onCreate"
+                @keyup.enter="!$event.isComposing && onCreate()"
               />
             </div>
 

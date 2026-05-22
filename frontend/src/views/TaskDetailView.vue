@@ -358,7 +358,7 @@ function memberName(userId: string): string {
                 placeholder="サブタスクを追加…"
                 maxlength="200"
                 class="subtask-input"
-                @keyup.enter="addSubtask"
+                @keyup.enter="!$event.isComposing && addSubtask()"
               />
               <button class="btn-primary sm" :disabled="addingSubtask || !newSubtaskTitle.trim()" @click="addSubtask">追加</button>
             </div>
