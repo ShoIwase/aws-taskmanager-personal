@@ -200,7 +200,7 @@ function openEdit(task: Task) {
     status:      task.status,
     priority:    task.priority,
     dueDate:     task.dueDate ? new Date(task.dueDate * 1000).toISOString().slice(0, 10) : '',
-    reminderAt:  task.reminderAt ? new Date(task.reminderAt * 1000).toISOString().slice(0, 16) : '',
+    reminderAt:  task.reminderAt ? toLocalDateTimeStr(task.reminderAt) : '',
     categoryId:  task.categoryId ?? '',
     tagIds:      (task.tags ?? []).map(t => t.tagId),
     assigneeIds: (task.assignees ?? []).map(a => a.userId),
@@ -300,6 +300,12 @@ const PRIORITY_COLORS: Record<TaskPriority, string> = {
 function formatDate(ts: number | null | undefined) {
   if (!ts) return ''
   return new Date(ts * 1000).toLocaleDateString('ja-JP', { month: 'short', day: 'numeric' })
+}
+
+function toLocalDateTimeStr(ts: number): string {
+  const d = new Date(ts * 1000)
+  const p = (n: number) => String(n).padStart(2, '0')
+  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}T${p(d.getHours())}:${p(d.getMinutes())}`
 }
 function isOverdue(ts: number | null | undefined) {
   return !!ts && ts * 1000 < Date.now()
@@ -525,7 +531,7 @@ function categoryName(catId: string | undefined) {
             </div>
             <div class="field">
               <label>リマインダー <span class="field-hint">（Discord通知）</span></label>
-              <input v-model="form.reminderAt" type="datetime-local" />
+              <input v-model="form.reminderAt" type="datetime-local" step="300" />
             </div>
           </div>
           <div v-if="wsStore.catList.length" class="field">
