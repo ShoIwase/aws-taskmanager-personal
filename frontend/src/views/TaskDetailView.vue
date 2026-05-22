@@ -274,7 +274,7 @@ function memberName(userId: string): string {
             </div>
             <div class="field">
               <label>リマインダー</label>
-              <input v-model="editForm.reminderAt" type="datetime-local" />
+              <input v-model="editForm.reminderAt" type="datetime-local" step="300" />
             </div>
             <p v-if="editError" class="error-msg" role="alert">{{ editError }}</p>
           </div>
