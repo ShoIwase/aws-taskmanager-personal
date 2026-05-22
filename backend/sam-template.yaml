@@ -486,6 +486,7 @@ Resources:
                 - !Sub 'arn:aws:dynamodb:${AWS::Region}:${AWS::AccountId}:table/TaskManager-TaskAssignees-${EnvironmentName}'
                 - !Sub 'arn:aws:dynamodb:${AWS::Region}:${AWS::AccountId}:table/TaskManager-TaskAssignees-${EnvironmentName}/index/*'
                 - !Sub 'arn:aws:dynamodb:${AWS::Region}:${AWS::AccountId}:table/TaskManager-DiscordSettings-${EnvironmentName}'
+                - !Sub 'arn:aws:dynamodb:${AWS::Region}:${AWS::AccountId}:table/TaskManager-Workspaces-${EnvironmentName}'
             - Effect: Allow
               Action: [dynamodb:PutItem]
               Resource:
