@@ -81,6 +81,40 @@ def get_reminder_tasks(now: int) -> list[dict]:
     return items
 
 
+def get_overdue_tasks(now: int) -> list[dict]:
+    """Return tasks past their dueDate that haven't been notified in the last 24h."""
+    table = dynamodb.Table(TASKS_TABLE)
+    expr  = boto3.dynamodb.conditions
+    items: list[dict] = []
+    kwargs = dict(
+        FilterExpression=(
+            expr.Attr('dueDate').gt(0)
+            & expr.Attr('dueDate').lt(now)
+            & expr.Attr('status').is_in(['todo', 'in_progress', 'in_review'])
+            & (
+                expr.Attr('overdueNotifiedAt').not_exists()
+                | expr.Attr('overdueNotifiedAt').lt(now - 86400)
+            )
+        ),
+    )
+    while True:
+        resp = table.scan(**kwargs)
+        items.extend(resp.get('Items', []))
+        last = resp.get('LastEvaluatedKey')
+        if not last:
+            break
+        kwargs['ExclusiveStartKey'] = last
+    return items
+
+
+def set_overdue_notified(workspace_id: str, task_id: str, now: int) -> None:
+    dynamodb.Table(TASKS_TABLE).update_item(
+        Key={'workspaceId': workspace_id, 'taskId': task_id},
+        UpdateExpression='SET overdueNotifiedAt = :ts',
+        ExpressionAttributeValues={':ts': now},
+    )
+
+
 def get_due_soon_tasks(now: int, window: int) -> list[dict]:
     """Return tasks due within [now, now+window] (for Discord summary)."""
     table = dynamodb.Table(TASKS_TABLE)
@@ -285,6 +319,57 @@ def main() -> None:
             )
         except Exception:
             logger.exception('Discord due-soon digest failed for workspace %s', ws_id)
+
+    # ── 3. Overdue task notifications ─────────────────────────────────────────
+    try:
+        overdue_tasks = get_overdue_tasks(now)
+    except Exception:
+        logger.exception('Failed to query overdue tasks')
+        overdue_tasks = []
+
+    logger.info('Found %d overdue task(s)', len(overdue_tasks))
+
+    for task in overdue_tasks:
+        ws_id   = task['workspaceId']
+        task_id = task['taskId']
+        title   = task.get('title', '(タイトルなし)')
+        due_ts  = _int(task.get('dueDate', 0))
+        due_str = time.strftime('%Y-%m-%d', time.gmtime(due_ts)) if due_ts else '未設定'
+        status_label = STATUS_LABEL.get(task.get('status', ''), task.get('status', ''))
+        ws_name = get_workspace_name(ws_id)
+
+        # In-app notifications
+        assignees = get_assignees(ws_id, task_id) or ([task['createdBy']] if task.get('createdBy') else [])
+        for uid in assignees:
+            try:
+                create_notification(
+                    uid,
+                    f'期限超過: {title}',
+                    f'期限 {due_str} を過ぎています。ステータス: {status_label}',
+                    {'workspaceId': ws_id, 'taskId': task_id},
+                )
+            except Exception:
+                logger.exception('Failed to create overdue notification for user %s', uid)
+
+        # Discord
+        try:
+            ds = get_discord_settings(ws_id)
+            if ds:
+                events = ds.get('events', [])
+                if not events or 'task_overdue' in events:
+                    send_discord_embed(
+                        ds['webhookUrl'],
+                        f'🚨 期限超過: {title}',
+                        f'**期限**: {due_str}\n**ステータス**: {status_label}\n**ワークスペース**: {ws_name}',
+                        color=0xef4444,
+                    )
+        except Exception:
+            logger.exception('Discord overdue notification failed for workspace %s', ws_id)
+
+        try:
+            set_overdue_notified(ws_id, task_id, now)
+        except Exception:
+            logger.exception('Failed to set overdueNotifiedAt for task %s', task_id)
 
     logger.info('Reminder worker finished.')
 
