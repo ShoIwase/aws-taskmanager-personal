@@ -263,5 +263,9 @@ def main() -> None:
     logger.info('Reminder worker finished.')
 
 
+def lambda_handler(event, context):
+    main()
+
+
 if __name__ == '__main__':
     main()
