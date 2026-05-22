@@ -172,10 +172,14 @@ def clear_reminder(workspace_id: str, task_id: str) -> None:
 
 # ── Discord notifications ─────────────────────────────────────────────────────
 
-def get_workspace_name(workspace_id: str) -> str:
-    item = dynamodb.Table(WORKSPACES_TABLE).get_item(
+def get_workspace(workspace_id: str) -> dict | None:
+    return dynamodb.Table(WORKSPACES_TABLE).get_item(
         Key={'workspaceId': workspace_id}
     ).get('Item')
+
+
+def get_workspace_name(workspace_id: str) -> str:
+    item = get_workspace(workspace_id)
     return item.get('name', workspace_id) if item else workspace_id
 
 
@@ -231,11 +235,21 @@ def main() -> None:
     for task in reminder_tasks:
         ws_id   = task['workspaceId']
         task_id = task['taskId']
+
+        ws_item = get_workspace(ws_id)
+        if not ws_item:
+            logger.info('Workspace %s no longer exists, skipping reminder for task %s', ws_id, task_id)
+            try:
+                clear_reminder(ws_id, task_id)
+            except Exception:
+                pass
+            continue
+
         title   = task.get('title', '(タイトルなし)')
         due_ts  = _int(task.get('dueDate', 0))
         due_str = time.strftime('%Y-%m-%d', time.gmtime(due_ts)) if due_ts else '未設定'
         status_label = STATUS_LABEL.get(task.get('status', ''), task.get('status', ''))
-        ws_name = get_workspace_name(ws_id)
+        ws_name = ws_item.get('name', ws_id)
 
         # In-app notifications for each assignee (fall back to creator if none assigned)
         assignees = get_assignees(ws_id, task_id) or ([task['createdBy']] if task.get('createdBy') else [])
@@ -292,6 +306,11 @@ def main() -> None:
 
     for ws_id, ws_tasks in by_ws.items():
         try:
+            ws_item = get_workspace(ws_id)
+            if not ws_item:
+                logger.info('Workspace %s no longer exists, skipping due-soon digest', ws_id)
+                continue
+
             ds = get_discord_settings(ws_id)
             if not ds:
                 continue
@@ -299,7 +318,7 @@ def main() -> None:
             if events and 'task_due_soon' not in events:
                 continue
 
-            ws_name = get_workspace_name(ws_id)
+            ws_name = ws_item.get('name', ws_id)
             lines = []
             for t in ws_tasks[:20]:
                 due_ts  = _int(t.get('dueDate', 0))
@@ -332,11 +351,21 @@ def main() -> None:
     for task in overdue_tasks:
         ws_id   = task['workspaceId']
         task_id = task['taskId']
+
+        ws_item = get_workspace(ws_id)
+        if not ws_item:
+            logger.info('Workspace %s no longer exists, skipping overdue for task %s', ws_id, task_id)
+            try:
+                set_overdue_notified(ws_id, task_id, now)
+            except Exception:
+                pass
+            continue
+
         title   = task.get('title', '(タイトルなし)')
         due_ts  = _int(task.get('dueDate', 0))
         due_str = time.strftime('%Y-%m-%d', time.gmtime(due_ts)) if due_ts else '未設定'
         status_label = STATUS_LABEL.get(task.get('status', ''), task.get('status', ''))
-        ws_name = get_workspace_name(ws_id)
+        ws_name = ws_item.get('name', ws_id)
 
         # In-app notifications
         assignees = get_assignees(ws_id, task_id) or ([task['createdBy']] if task.get('createdBy') else [])
@@ -344,8 +373,8 @@ def main() -> None:
             try:
                 create_notification(
                     uid,
-                    f'期限超過: {title}',
-                    f'期限 {due_str} を過ぎています。ステータス: {status_label}',
+                    f'期限リマインダー: {title}',
+                    f'期限 {due_str} が過ぎています。ステータス: {status_label}',
                     {'workspaceId': ws_id, 'taskId': task_id},
                 )
             except Exception:
@@ -359,9 +388,9 @@ def main() -> None:
                 if not events or 'task_overdue' in events:
                     send_discord_embed(
                         ds['webhookUrl'],
-                        f'🚨 期限超過: {title}',
+                        f'⏰ 期限リマインダー: {title}',
                         f'**期限**: {due_str}\n**ステータス**: {status_label}\n**ワークスペース**: {ws_name}',
-                        color=0xef4444,
+                        color=0xf59e0b,
                     )
         except Exception:
             logger.exception('Discord overdue notification failed for workspace %s', ws_id)

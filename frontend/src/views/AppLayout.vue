@@ -216,7 +216,7 @@ const initials = computed(() => {
 
     <!-- Main content -->
     <main class="main-content">
-      <RouterView />
+      <RouterView :key="route.path" />
     </main>
   </div>
 </template>
