@@ -58,12 +58,8 @@ function openEdit() {
     description: task.value.description ?? '',
     status:      task.value.status,
     priority:    task.value.priority,
-    dueDate:     task.value.dueDate
-      ? new Date(task.value.dueDate * 1000).toISOString().slice(0, 10)
-      : '',
-    reminderAt:  task.value.reminderAt
-      ? new Date(task.value.reminderAt * 1000).toISOString().slice(0, 16)
-      : '',
+    dueDate:     task.value.dueDate   ? toLocalDateTimeStr(task.value.dueDate,   true)  : '',
+    reminderAt:  task.value.reminderAt ? toLocalDateTimeStr(task.value.reminderAt, false) : '',
   }
   editError.value = ''
   editing.value   = true
@@ -187,6 +183,13 @@ function formatDate(ts: number | undefined) {
 }
 function formatDateTime(ts: number) {
   return new Date(ts * 1000).toLocaleString('ja-JP', { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' })
+}
+
+function toLocalDateTimeStr(ts: number, dateOnly = false): string {
+  const d = new Date(ts * 1000)
+  const p = (n: number) => String(n).padStart(2, '0')
+  const base = `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`
+  return dateOnly ? base : `${base}T${p(d.getHours())}:${p(d.getMinutes())}`
 }
 
 const categoryName = computed(() => {
