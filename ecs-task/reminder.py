@@ -59,6 +59,7 @@ def get_reminder_tasks(now: int) -> list[dict]:
             expr.Attr('reminderAt').gt(0)
             & expr.Attr('reminderAt').lte(now)
             & expr.Attr('status').is_in(['todo', 'in_progress', 'in_review'])
+            & (expr.Attr('reminderFired').not_exists() | expr.Attr('reminderFired').ne(True))
         ),
     )
     while True:
@@ -118,11 +119,11 @@ def create_notification(user_id: str, title: str, body: str, metadata: dict) -> 
 
 
 def clear_reminder(workspace_id: str, task_id: str) -> None:
-    """Set reminderAt = 0 to prevent re-sending."""
+    """Mark reminderFired=True to prevent re-sending (reminderAt kept for display)."""
     dynamodb.Table(TASKS_TABLE).update_item(
         Key={'workspaceId': workspace_id, 'taskId': task_id},
-        UpdateExpression='SET reminderAt = :z',
-        ExpressionAttributeValues={':z': 0},
+        UpdateExpression='SET reminderFired = :fired',
+        ExpressionAttributeValues={':fired': True},
     )
 
 
