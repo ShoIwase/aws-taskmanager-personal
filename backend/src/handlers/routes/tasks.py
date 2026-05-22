@@ -478,6 +478,10 @@ def update_task(ws_id: str, task_id: str):
     if names:
         kwargs['ExpressionAttributeNames'] = names
 
+    old_status = tbl(TASKS_TABLE).get_item(
+        Key={'workspaceId': ws_id, 'taskId': task_id}
+    ).get('Item', {}).get('status') if body.status else None
+
     updated = tbl(TASKS_TABLE).update_item(**kwargs)['Attributes']
 
     # Update assignees if provided
@@ -494,6 +498,20 @@ def update_task(ws_id: str, task_id: str):
                     uid, 'task_assigned',
                     'タスクが割り当てられました',
                     f'「{updated.get("title", "")}」があなたに割り当てられました。',
+                    {'taskId': task_id, 'workspaceId': ws_id},
+                )
+
+    # Notify assignees on status change
+    if body.status and body.status != old_status:
+        assignees = [i['userId'] for i in tbl(TASK_ASSIGNEES_TABLE).query(
+            KeyConditionExpression=Key('taskId').eq(task_id),
+        ).get('Items', [])]
+        for uid in assignees:
+            if uid != user_id:
+                create_notification(
+                    uid, 'task_status_changed',
+                    'ステータスが変更されました',
+                    f'「{updated.get("title", "")}」のステータスが「{body.status}」に変更されました。',
                     {'taskId': task_id, 'workspaceId': ws_id},
                 )
 

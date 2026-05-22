@@ -4,7 +4,7 @@ from pydantic import BaseModel, Field, ValidationError
 
 from common import (
     ok, err, validation_err, tbl, get_user_id, require_membership, new_id, now_ts,
-    broadcast, Key, COMMENTS_TABLE, TASKS_TABLE,
+    broadcast, create_notification, Key, COMMENTS_TABLE, TASKS_TABLE, TASK_ASSIGNEES_TABLE,
 )
 
 router = Router()
@@ -75,6 +75,20 @@ def create_comment(ws_id: str, task_id: str):
         'updatedAt':   now_ts(),
     }
     tbl(COMMENTS_TABLE).put_item(Item=item)
+
+    # Notify task assignees about new comment
+    assignees = [i['userId'] for i in tbl(TASK_ASSIGNEES_TABLE).query(
+        KeyConditionExpression=Key('taskId').eq(task_id),
+    ).get('Items', [])]
+    task_title = task.get('title', '')
+    for uid in assignees:
+        if uid != user_id:
+            create_notification(
+                uid, 'comment_added',
+                'コメントが追加されました',
+                f'「{task_title}」に新しいコメントが追加されました。',
+                {'taskId': task_id, 'workspaceId': ws_id},
+            )
 
     broadcast(ws_id, {
         'event':   'comment_created',
