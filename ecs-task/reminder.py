@@ -30,10 +30,19 @@ logging.getLogger().setLevel(logging.INFO)
 dynamodb = boto3.resource('dynamodb')
 
 # ── Environment ───────────────────────────────────────────────────────────────
-TASKS_TABLE           = os.environ['TASKS_TABLE']
-TASK_ASSIGNEES_TABLE  = os.environ['TASK_ASSIGNEES_TABLE']
-NOTIFICATIONS_TABLE   = os.environ['NOTIFICATIONS_TABLE']
+TASKS_TABLE            = os.environ['TASKS_TABLE']
+TASK_ASSIGNEES_TABLE   = os.environ['TASK_ASSIGNEES_TABLE']
+NOTIFICATIONS_TABLE    = os.environ['NOTIFICATIONS_TABLE']
 DISCORD_SETTINGS_TABLE = os.environ['DISCORD_SETTINGS_TABLE']
+WORKSPACES_TABLE       = os.environ['WORKSPACES_TABLE']
+
+STATUS_LABEL = {
+    'todo':        '未着手',
+    'in_progress': '進行中',
+    'in_review':   'レビュー中',
+    'done':        '完了',
+    'cancelled':   'キャンセル',
+}
 # How many seconds ahead for dueDate-based notifications (default: 24 h)
 NOTIFY_WINDOW_SECONDS = int(os.environ.get('NOTIFY_WINDOW_SECONDS', str(24 * 3600)))
 # TTL for in-app notifications: 90 days
@@ -129,6 +138,13 @@ def clear_reminder(workspace_id: str, task_id: str) -> None:
 
 # ── Discord notifications ─────────────────────────────────────────────────────
 
+def get_workspace_name(workspace_id: str) -> str:
+    item = dynamodb.Table(WORKSPACES_TABLE).get_item(
+        Key={'workspaceId': workspace_id}
+    ).get('Item')
+    return item.get('name', workspace_id) if item else workspace_id
+
+
 def get_discord_settings(workspace_id: str) -> dict | None:
     item = dynamodb.Table(DISCORD_SETTINGS_TABLE).get_item(
         Key={'workspaceId': workspace_id}
@@ -183,7 +199,9 @@ def main() -> None:
         task_id = task['taskId']
         title   = task.get('title', '(タイトルなし)')
         due_ts  = _int(task.get('dueDate', 0))
-        due_str = time.strftime('%Y-%m-%d', time.localtime(due_ts)) if due_ts else '未設定'
+        due_str = time.strftime('%Y-%m-%d', time.gmtime(due_ts)) if due_ts else '未設定'
+        status_label = STATUS_LABEL.get(task.get('status', ''), task.get('status', ''))
+        ws_name = get_workspace_name(ws_id)
 
         # In-app notifications for each assignee (fall back to creator if none assigned)
         assignees = get_assignees(ws_id, task_id) or ([task['createdBy']] if task.get('createdBy') else [])
@@ -207,7 +225,7 @@ def main() -> None:
                     send_discord_embed(
                         ds['webhookUrl'],
                         f'⏰ リマインダー: {title}',
-                        f'**期限**: {due_str}\n**ステータス**: {task.get("status", "")}\n**ワークスペース**: `{ws_id}`',
+                        f'**期限**: {due_str}\n**ステータス**: {status_label}\n**ワークスペース**: {ws_name}',
                         color=0xf57c00,
                     )
         except Exception:
@@ -247,11 +265,13 @@ def main() -> None:
             if events and 'task_due_soon' not in events:
                 continue
 
+            ws_name = get_workspace_name(ws_id)
             lines = []
             for t in ws_tasks[:20]:
                 due_ts  = _int(t.get('dueDate', 0))
-                due_str = time.strftime('%Y-%m-%d', time.localtime(due_ts)) if due_ts else '未設定'
-                lines.append(f"• **{t.get('title', '')}** — 期限 {due_str} ({t.get('status', '')})")
+                due_str = time.strftime('%Y-%m-%d', time.gmtime(due_ts)) if due_ts else '未設定'
+                s_label = STATUS_LABEL.get(t.get('status', ''), t.get('status', ''))
+                lines.append(f"• **{t.get('title', '')}** — 期限 {due_str}（{s_label}）")
 
             description = '\n'.join(lines)
             if len(by_ws[ws_id]) > 20:
@@ -259,7 +279,7 @@ def main() -> None:
 
             send_discord_embed(
                 ds['webhookUrl'],
-                '📋 期限が近いタスク一覧',
+                f'📋 期限が近いタスク一覧 — {ws_name}',
                 description,
                 color=0x1976d2,
             )
