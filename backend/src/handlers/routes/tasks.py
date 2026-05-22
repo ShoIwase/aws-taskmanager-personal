@@ -469,6 +469,11 @@ def update_task(ws_id: str, task_id: str):
             if alias:
                 names[alias] = col
 
+    # Reset reminderFired when reminderAt is explicitly updated
+    if body.reminderAt is not None:
+        expr += ', reminderFired = :notFired'
+        vals[':notFired'] = False
+
     kwargs: dict = dict(
         Key={'workspaceId': ws_id, 'taskId': task_id},
         UpdateExpression=expr,
