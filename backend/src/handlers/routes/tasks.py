@@ -16,6 +16,7 @@ router = Router()
 VALID_STATUSES   = {'todo', 'in_progress', 'in_review', 'done', 'cancelled'}
 VALID_PRIORITIES = {'none', 'low', 'medium', 'high', 'urgent'}
 SORT_FIELDS      = {'created_at', 'due_date', 'priority', 'sort_order'}
+STATUS_LABEL     = {'todo': '未着手', 'in_progress': '進行中', 'in_review': 'レビュー中', 'done': '完了', 'cancelled': 'キャンセル'}
 
 
 class TaskCreate(BaseModel):
@@ -506,19 +507,22 @@ def update_task(ws_id: str, task_id: str):
                     {'taskId': task_id, 'workspaceId': ws_id},
                 )
 
-    # Notify assignees on status change
+    # Notify assignees (or creator) on status change
     if body.status and body.status != old_status:
         assignees = [i['userId'] for i in tbl(TASK_ASSIGNEES_TABLE).query(
             KeyConditionExpression=Key('taskId').eq(task_id),
         ).get('Items', [])]
-        for uid in assignees:
-            if uid != user_id:
-                create_notification(
-                    uid, 'task_status_changed',
-                    'ステータスが変更されました',
-                    f'「{updated.get("title", "")}」のステータスが「{body.status}」に変更されました。',
-                    {'taskId': task_id, 'workspaceId': ws_id},
-                )
+        recipients = [uid for uid in assignees if uid != user_id]
+        if not recipients and updated.get('createdBy') and updated['createdBy'] != user_id:
+            recipients = [updated['createdBy']]
+        status_ja = STATUS_LABEL.get(body.status, body.status)
+        for uid in recipients:
+            create_notification(
+                uid, 'task_status_changed',
+                'ステータスが変更されました',
+                f'「{updated.get("title", "")}」のステータスが「{status_ja}」に変更されました。',
+                {'taskId': task_id, 'workspaceId': ws_id},
+            )
 
     # Update tags if provided
     if body.tagIds is not None:
