@@ -18,7 +18,7 @@ const authStore = useAuthStore()
 const { connect, connected } = useWebSocket(wsId)
 
 // ── View mode ──────────────────────────────────────────────────────────────────
-const viewMode    = ref<'list' | 'kanban'>('list')
+const viewMode    = ref<'list' | 'grouped' | 'kanban'>('list')
 const showFilters = ref(
   !!(route.query.status || route.query.priority || route.query.category || route.query.mine)
 )
@@ -314,6 +314,48 @@ function categoryName(catId: string | undefined) {
   if (!catId) return null
   return wsStore.catList.find(c => c.categoryId === catId)?.name ?? null
 }
+
+// ── Subtask helpers ────────────────────────────────────────────────────────────
+function getSubtasks(taskId: string) {
+  return taskStore.list.filter(t => t.parentId === taskId)
+}
+function subtaskCount(taskId: string) {
+  return getSubtasks(taskId).length
+}
+function subtasksDoneCount(taskId: string) {
+  return getSubtasks(taskId).filter(t => t.status === 'done').length
+}
+
+const expandedSubtasks = ref(new Set<string>())
+function toggleSubtasks(taskId: string) {
+  if (expandedSubtasks.value.has(taskId)) expandedSubtasks.value.delete(taskId)
+  else expandedSubtasks.value.add(taskId)
+}
+
+// ── Grouped view ───────────────────────────────────────────────────────────────
+const collapsedGroups = ref(new Set<string>())
+
+function toggleGroup(key: string) {
+  if (collapsedGroups.value.has(key)) collapsedGroups.value.delete(key)
+  else collapsedGroups.value.add(key)
+}
+
+const orderedGroups = computed(() => {
+  const map = new Map<string, Task[]>()
+  for (const task of filteredTasks.value) {
+    const key = task.categoryId ?? '__none__'
+    if (!map.has(key)) map.set(key, [])
+    map.get(key)!.push(task)
+  }
+  const result: Array<{ key: string; name: string; tasks: Task[] }> = []
+  for (const cat of wsStore.catList) {
+    const tasks = map.get(cat.categoryId)
+    if (tasks?.length) result.push({ key: cat.categoryId, name: cat.name, tasks })
+  }
+  const uncategorized = map.get('__none__')
+  if (uncategorized?.length) result.push({ key: '__none__', name: 'カテゴリなし', tasks: uncategorized })
+  return result
+})
 </script>
 
 <template>
@@ -334,6 +376,11 @@ function categoryName(catId: string | undefined) {
               <line x1="8" y1="6" x2="21" y2="6"/><line x1="8" y1="12" x2="21" y2="12"/>
               <line x1="8" y1="18" x2="21" y2="18"/><line x1="3" y1="6" x2="3.01" y2="6"/>
               <line x1="3" y1="12" x2="3.01" y2="12"/><line x1="3" y1="18" x2="3.01" y2="18"/>
+            </svg>
+          </button>
+          <button class="toggle-btn" :class="{ active: viewMode === 'grouped' }" title="カテゴリグループ" @click="viewMode = 'grouped'">
+            <svg width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+              <path d="M3 5h18M3 10h12M3 15h18M3 20h12"/>
             </svg>
           </button>
           <button class="toggle-btn" :class="{ active: viewMode === 'kanban' }" title="カンバン" @click="viewMode = 'kanban'">
@@ -594,22 +641,23 @@ function categoryName(catId: string | undefined) {
         <div v-for="i in 4" :key="i" class="skeleton-card"></div>
       </div>
 
-      <!-- Empty -->
-      <div v-else-if="!filteredTasks.length" class="empty-state">
-        <div class="empty-icon">
-          <svg width="24" height="24" fill="none" stroke="currentColor" stroke-width="1.5" viewBox="0 0 24 24">
-            <polyline points="9 11 12 14 22 4"/>
-            <path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"/>
-          </svg>
+      <!-- ── Flat list view ── -->
+      <template v-else-if="viewMode === 'list'">
+        <div v-if="!filteredTasks.length" class="empty-state">
+          <div class="empty-icon">
+            <svg width="24" height="24" fill="none" stroke="currentColor" stroke-width="1.5" viewBox="0 0 24 24">
+              <polyline points="9 11 12 14 22 4"/>
+              <path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"/>
+            </svg>
+          </div>
+          <p class="empty-title">{{ hasActiveFilters ? '条件に一致するタスクがありません' : 'タスクがまだありません' }}</p>
+          <p class="empty-desc">{{ hasActiveFilters ? 'フィルターを変更するか、クリアしてみてください' : 'タスクを追加してプロジェクトを開始しましょう' }}</p>
+          <button v-if="hasActiveFilters" class="btn-ghost" @click="clearFilters">フィルターをクリア</button>
+          <button v-else class="btn-primary" @click="openCreate">最初のタスクを追加</button>
         </div>
-        <p class="empty-title">{{ hasActiveFilters ? '条件に一致するタスクがありません' : 'タスクがまだありません' }}</p>
-        <p class="empty-desc">{{ hasActiveFilters ? 'フィルターを変更するか、クリアしてみてください' : 'タスクを追加してプロジェクトを開始しましょう' }}</p>
-        <button v-if="hasActiveFilters" class="btn-ghost" @click="clearFilters">フィルターをクリア</button>
-        <button v-else class="btn-primary" @click="openCreate">最初のタスクを追加</button>
-      </div>
 
-      <!-- Task list -->
-      <ul v-else class="task-list" :class="{ 'bulk-active': showBulkBar }">
+        <!-- Task list -->
+        <ul v-else class="task-list" :class="{ 'bulk-active': showBulkBar }">
         <li
           v-for="task in filteredTasks"
           :key="task.taskId"
@@ -694,10 +742,140 @@ function categoryName(catId: string | undefined) {
               <span v-for="a in (task.assignees ?? []).slice(0,2)" :key="a.userId" class="assignee-avatar" :title="a.displayName">
                 {{ (a.displayName || a.email).slice(0,1).toUpperCase() }}
               </span>
+              <span v-if="subtaskCount(task.taskId)" class="subtask-badge">
+                <svg width="9" height="9" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><polyline points="9 11 12 14 22 4"/><path d="M21 12v7a2 2 0 01-2 2H5a2 2 0 01-2-2V5a2 2 0 012-2h11"/></svg>
+                {{ subtasksDoneCount(task.taskId) }}/{{ subtaskCount(task.taskId) }}
+              </span>
             </div>
           </div>
         </li>
       </ul>
+      </template>
+
+      <!-- ── Grouped view ── -->
+      <div v-else-if="viewMode === 'grouped'">
+        <div v-if="!orderedGroups.length" class="empty-state">
+          <div class="empty-icon">
+            <svg width="24" height="24" fill="none" stroke="currentColor" stroke-width="1.5" viewBox="0 0 24 24">
+              <polyline points="9 11 12 14 22 4"/>
+              <path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"/>
+            </svg>
+          </div>
+          <p class="empty-title">{{ hasActiveFilters ? '条件に一致するタスクがありません' : 'タスクがまだありません' }}</p>
+          <button v-if="hasActiveFilters" class="btn-ghost" @click="clearFilters">フィルターをクリア</button>
+          <button v-else class="btn-primary" @click="openCreate">最初のタスクを追加</button>
+        </div>
+
+        <div v-for="group in orderedGroups" :key="group.key" class="group-section">
+          <!-- Group header -->
+          <button class="group-header" @click="toggleGroup(group.key)" :aria-expanded="!collapsedGroups.has(group.key)">
+            <svg class="group-chevron" :class="{ collapsed: collapsedGroups.has(group.key) }"
+              width="12" height="12" fill="none" stroke="currentColor" stroke-width="2.5" viewBox="0 0 24 24">
+              <polyline points="6 9 12 15 18 9"/>
+            </svg>
+            <span class="group-name">{{ group.name }}</span>
+            <span class="group-count">{{ group.tasks.length }}</span>
+          </button>
+
+          <!-- Group tasks -->
+          <ul v-if="!collapsedGroups.has(group.key)" class="task-list grouped-list">
+            <template v-for="task in group.tasks" :key="task.taskId">
+              <li
+                class="task-card"
+                :class="{ selected: selectedIds.has(task.taskId), 'has-subtasks': subtaskCount(task.taskId) > 0, 'subtasks-open': expandedSubtasks.has(task.taskId) }"
+                role="button"
+                tabindex="0"
+                @click="router.push(`/workspaces/${wsId}/tasks/${task.taskId}`)"
+                @keydown.enter="router.push(`/workspaces/${wsId}/tasks/${task.taskId}`)"
+              >
+                <div class="card-check" @click.stop>
+                  <input type="checkbox" :checked="selectedIds.has(task.taskId)" :aria-label="`${task.title} を選択`" @change="toggleSelect(task.taskId)" />
+                </div>
+                <div class="priority-stripe" :style="{ background: PRIORITY_COLORS[task.priority] }"></div>
+                <div class="task-body">
+                  <div class="task-top">
+                    <span class="task-title">{{ task.title }}</span>
+                    <div class="task-right">
+                      <!-- Subtask toggle -->
+                      <button
+                        v-if="subtaskCount(task.taskId)"
+                        class="subtask-toggle-btn"
+                        :class="{ open: expandedSubtasks.has(task.taskId) }"
+                        :title="expandedSubtasks.has(task.taskId) ? 'サブタスクを閉じる' : 'サブタスクを展開'"
+                        @click.stop="toggleSubtasks(task.taskId)"
+                      >
+                        <svg width="9" height="9" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><polyline points="9 11 12 14 22 4"/><path d="M21 12v7a2 2 0 01-2 2H5a2 2 0 01-2-2V5a2 2 0 012-2h11"/></svg>
+                        {{ subtasksDoneCount(task.taskId) }}/{{ subtaskCount(task.taskId) }}
+                        <svg class="expand-arrow" width="8" height="8" fill="none" stroke="currentColor" stroke-width="2.5" viewBox="0 0 24 24">
+                          <polyline points="6 9 12 15 18 9"/>
+                        </svg>
+                      </button>
+                      <div class="status-wrap" @click.stop>
+                        <span class="status-chip" :style="STATUS_STYLES[task.status]">{{ STATUS_LABELS[task.status] }}</span>
+                        <select class="status-overlay" :value="task.status" @change="onStatusChange(task, ($event.target as HTMLSelectElement).value as TaskStatus)">
+                          <option v-for="(label, val) in STATUS_LABELS" :key="val" :value="val">{{ label }}</option>
+                        </select>
+                      </div>
+                      <div class="card-actions" @click.stop>
+                        <button class="icon-btn" title="編集" @click="openEdit(task)">
+                          <svg width="12" height="12" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                            <path d="M11 4H4a2 2 0 00-2 2v14a2 2 0 002 2h14a2 2 0 002-2v-7"/>
+                            <path d="M18.5 2.5a2.121 2.121 0 013 3L12 15l-4 1 1-4 9.5-9.5z"/>
+                          </svg>
+                        </button>
+                        <button class="icon-btn danger" title="削除" @click="onDelete(task)">
+                          <svg width="12" height="12" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                            <polyline points="3 6 5 6 21 6"/>
+                            <path d="M19 6v14a2 2 0 01-2 2H7a2 2 0 01-2-2V6m3 0V4a1 1 0 011-1h4a1 1 0 011 1v2"/>
+                          </svg>
+                        </button>
+                      </div>
+                    </div>
+                  </div>
+                  <div class="task-meta">
+                    <span v-if="task.dueDate" class="meta-tag" :class="{ overdue: isOverdue(task.dueDate) }">
+                      <svg width="10" height="10" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                        <rect x="3" y="4" width="18" height="18" rx="2"/><line x1="16" y1="2" x2="16" y2="6"/>
+                        <line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/>
+                      </svg>
+                      {{ formatDate(task.dueDate) }}
+                    </span>
+                    <span v-if="task.priority !== 'none'" class="priority-tag" :style="{ color: PRIORITY_COLORS[task.priority] }">
+                      <span class="priority-dot" :style="{ background: PRIORITY_COLORS[task.priority] }"></span>
+                      {{ PRIORITY_LABELS[task.priority] }}
+                    </span>
+                    <span v-for="tag in (task.tags ?? []).slice(0,2)" :key="tag.tagId" class="tag-chip" :style="{ background: tag.color }">{{ tag.name }}</span>
+                    <span v-for="a in (task.assignees ?? []).slice(0,2)" :key="a.userId" class="assignee-avatar" :title="a.displayName">
+                      {{ (a.displayName || a.email).slice(0,1).toUpperCase() }}
+                    </span>
+                  </div>
+                </div>
+              </li>
+
+              <!-- Inline subtasks -->
+              <li v-if="expandedSubtasks.has(task.taskId)" class="subtask-inline-wrapper">
+                <ul class="subtask-inline-list">
+                  <li
+                    v-for="sub in getSubtasks(task.taskId)"
+                    :key="sub.taskId"
+                    class="subtask-inline-item"
+                    role="button"
+                    tabindex="0"
+                    @click="router.push(`/workspaces/${wsId}/tasks/${sub.taskId}`)"
+                    @keydown.enter="router.push(`/workspaces/${wsId}/tasks/${sub.taskId}`)"
+                  >
+                    <svg class="subtask-indent-icon" width="10" height="10" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                      <polyline points="9 18 15 12 9 6"/>
+                    </svg>
+                    <span class="status-chip sm" :style="STATUS_STYLES[sub.status]">{{ STATUS_LABELS[sub.status] }}</span>
+                    <span class="subtask-inline-title">{{ sub.title }}</span>
+                  </li>
+                </ul>
+              </li>
+            </template>
+          </ul>
+        </div>
+      </div>
     </template>
   </div>
 </template>
@@ -1139,6 +1317,126 @@ function categoryName(catId: string | undefined) {
   justify-content: center;
   border: 1.5px solid var(--accent-border, #c5c7f5);
   flex-shrink: 0;
+}
+
+/* Subtask count badge (flat list) */
+.subtask-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.2rem;
+  font-size: 0.68rem;
+  font-weight: 600;
+  color: var(--color-text-muted);
+  background: var(--color-background-mute);
+  padding: 0.1rem 0.35rem;
+  border-radius: var(--radius-full);
+}
+
+/* ── Grouped view ── */
+.group-section { margin-bottom: 0.5rem; }
+
+.group-header {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  width: 100%;
+  padding: 0.5rem 0.625rem;
+  background: none;
+  border: none;
+  border-radius: var(--radius-md);
+  cursor: pointer;
+  font-family: inherit;
+  text-align: left;
+  transition: background 0.1s;
+}
+.group-header:hover { background: var(--color-background-mute); }
+
+.group-chevron {
+  color: var(--color-text-muted);
+  flex-shrink: 0;
+  transition: transform 0.15s;
+}
+.group-chevron.collapsed { transform: rotate(-90deg); }
+
+.group-name {
+  font-size: 0.8125rem;
+  font-weight: 700;
+  color: var(--color-heading);
+  flex: 1;
+}
+.group-count {
+  font-size: 0.7rem;
+  font-weight: 600;
+  min-width: 18px;
+  height: 18px;
+  padding: 0 5px;
+  background: var(--color-background-mute);
+  color: var(--color-text-muted);
+  border-radius: var(--radius-full);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.grouped-list { margin-left: 1rem; }
+
+/* Subtask toggle button (grouped view) */
+.subtask-toggle-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25rem;
+  height: 22px;
+  padding: 0 0.4rem;
+  background: var(--color-background-mute);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-full);
+  font-size: 0.68rem;
+  font-weight: 600;
+  color: var(--color-text-muted);
+  cursor: pointer;
+  font-family: inherit;
+  transition: all 0.1s;
+  flex-shrink: 0;
+}
+.subtask-toggle-btn:hover { background: var(--accent-light); border-color: var(--accent-border); color: var(--accent); }
+.subtask-toggle-btn.open { background: var(--accent-light); border-color: var(--accent-border); color: var(--accent); }
+.expand-arrow { transition: transform 0.15s; }
+.subtask-toggle-btn.open .expand-arrow { transform: rotate(180deg); }
+
+/* Inline subtask list */
+.subtask-inline-wrapper { list-style: none; }
+.subtask-inline-list {
+  list-style: none;
+  padding: 0;
+  margin: 0 0 0.25rem 1rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.15rem;
+}
+.subtask-inline-item {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  padding: 0.35rem 0.625rem;
+  border-radius: var(--radius-md);
+  cursor: pointer;
+  transition: background 0.1s;
+  border-left: 2px solid var(--color-border);
+  margin-left: 0.5rem;
+}
+.subtask-inline-item:hover { background: var(--color-background-mute); border-left-color: var(--accent); }
+.subtask-indent-icon { color: var(--color-border); flex-shrink: 0; }
+.subtask-inline-title {
+  font-size: 0.8125rem;
+  color: var(--color-heading);
+  flex: 1;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.status-chip.sm {
+  font-size: 0.625rem;
+  padding: 0.1rem 0.35rem;
 }
 
 /* ── Modal ── */
