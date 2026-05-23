@@ -25,6 +25,28 @@ onUnmounted(() => document.removeEventListener('keydown', onGlobalKeydown))
 
 function closeMenu() { menuOpen.value = false }
 
+// ── Swipe gesture (mobile) ─────────────────────────────────────────────────
+let _swipeX = 0
+let _swipeY = 0
+const EDGE_ZONE  = 44   // px from left edge to start open gesture
+const SWIPE_DIST = 56   // px horizontal to trigger
+
+function onTouchStart(e: TouchEvent) {
+  _swipeX = e.touches[0]?.clientX ?? 0
+  _swipeY = e.touches[0]?.clientY ?? 0
+}
+
+function onTouchEnd(e: TouchEvent) {
+  const dx = (e.changedTouches[0]?.clientX ?? 0) - _swipeX
+  const dy = (e.changedTouches[0]?.clientY ?? 0) - _swipeY
+  if (Math.abs(dy) > Math.abs(dx) * 0.8) return  // mostly vertical — ignore
+  if (!menuOpen.value && dx > SWIPE_DIST && _swipeX < EDGE_ZONE) {
+    menuOpen.value = true
+  } else if (menuOpen.value && dx < -SWIPE_DIST) {
+    menuOpen.value = false
+  }
+}
+
 function logout() {
   auth.logout()
   router.push('/login')
@@ -38,7 +60,7 @@ const initials = computed(() => {
 </script>
 
 <template>
-  <div class="app-shell">
+  <div class="app-shell" @touchstart.passive="onTouchStart" @touchend.passive="onTouchEnd">
     <!-- Command palette -->
     <CommandPalette v-model:open="paletteOpen" />
 
