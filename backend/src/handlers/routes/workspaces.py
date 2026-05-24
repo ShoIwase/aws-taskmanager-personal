@@ -206,35 +206,60 @@ def update_workspace(ws_id: str):
     return ok(updated)
 
 
+def _query_all(table_name: str, key_condition, **kwargs) -> list[dict]:
+    """Query with pagination to retrieve all matching items."""
+    table  = tbl(table_name)
+    items: list[dict] = []
+    kw     = dict(KeyConditionExpression=key_condition, **kwargs)
+    while True:
+        resp = table.query(**kw)
+        items.extend(resp.get('Items', []))
+        last = resp.get('LastEvaluatedKey')
+        if not last:
+            break
+        kw['ExclusiveStartKey'] = last
+    return items
+
+
 def _cascade_delete_workspace(ws_id: str) -> None:
     """Delete all data associated with a workspace."""
-    # 1. All tasks (PK = workspaceId, so query is efficient)
-    tasks = tbl(TASKS_TABLE).query(
-        KeyConditionExpression=Key('workspaceId').eq(ws_id),
-    ).get('Items', [])
+    import time as _time
+    far_future = int(_time.time()) + 10 * 365 * 86400
+
+    # 1. All tasks — ページネーション対応で全件取得
+    tasks = _query_all(TASKS_TABLE, Key('workspaceId').eq(ws_id))
+
     for task in tasks:
         task_id = task['taskId']
+
+        # 削除前に通知フラグをサイレンス（削除が途中で失敗しても通知が出ない）
+        try:
+            tbl(TASKS_TABLE).update_item(
+                Key={'workspaceId': ws_id, 'taskId': task_id},
+                UpdateExpression='SET reminderFired = :f, overdueNotifiedAt = :oan',
+                ExpressionAttributeValues={':f': True, ':oan': far_future},
+            )
+        except Exception:
+            pass
+
         for table_name, sk_name in [
             (TASK_ASSIGNEES_TABLE, 'userId'),
             (TASK_TAGS_TABLE,      'tagId'),
             (COMMENTS_TABLE,       'commentId'),
         ]:
-            related = tbl(table_name).query(
-                KeyConditionExpression=Key('taskId').eq(task_id),
-            ).get('Items', [])
+            related = _query_all(table_name, Key('taskId').eq(task_id))
             if related:
                 with tbl(table_name).batch_writer() as bw:
                     for item in related:
                         bw.delete_item(Key={'taskId': task_id, sk_name: item[sk_name]})
+
     if tasks:
         with tbl(TASKS_TABLE).batch_writer() as bw:
             for task in tasks:
                 bw.delete_item(Key={'workspaceId': ws_id, 'taskId': task['taskId']})
 
     # 2. Members
-    members = tbl(WORKSPACE_MEMBERS_TABLE).query(
-        KeyConditionExpression=Key('workspaceId').eq(ws_id),
-    ).get('Items', [])
+    members = _query_all(WORKSPACE_MEMBERS_TABLE, Key('workspaceId').eq(ws_id))
     if members:
         with tbl(WORKSPACE_MEMBERS_TABLE).batch_writer() as bw:
             for m in members:
@@ -245,9 +270,7 @@ def _cascade_delete_workspace(ws_id: str) -> None:
         (CATEGORIES_TABLE, 'categoryId'),
         (TAGS_TABLE,       'tagId'),
     ]:
-        items = tbl(table_name).query(
-            KeyConditionExpression=Key('workspaceId').eq(ws_id),
-        ).get('Items', [])
+        items = _query_all(table_name, Key('workspaceId').eq(ws_id))
         if items:
             with tbl(table_name).batch_writer() as bw:
                 for item in items:
