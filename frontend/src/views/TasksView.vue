@@ -143,6 +143,9 @@ onMounted(async () => {
     wsStore.fetchTags(wsId),
     wsStore.fetchMembers(wsId),
   ])
+  // サブタスクを持つタスクをデフォルト展開
+  const parentIds = new Set(taskStore.list.filter(t => t.parentId).map(t => t.parentId!))
+  parentIds.forEach(id => expandedSubtasks.value.add(id))
   connect()
 })
 
@@ -347,6 +350,15 @@ function toggleSubtasks(taskId: string) {
   if (expandedSubtasks.value.has(taskId)) expandedSubtasks.value.delete(taskId)
   else expandedSubtasks.value.add(taskId)
 }
+const hasAnySubtasks = computed(() => topLevelTasks.value.some(t => subtaskCount(t.taskId) > 0))
+const allExpanded    = computed(() => topLevelTasks.value.filter(t => subtaskCount(t.taskId) > 0).every(t => expandedSubtasks.value.has(t.taskId)))
+function toggleAllSubtasks() {
+  if (allExpanded.value) {
+    expandedSubtasks.value.clear()
+  } else {
+    topLevelTasks.value.filter(t => subtaskCount(t.taskId) > 0).forEach(t => expandedSubtasks.value.add(t.taskId))
+  }
+}
 
 // ── Grouped view ───────────────────────────────────────────────────────────────
 const collapsedGroups = ref(new Set<string>())
@@ -476,6 +488,19 @@ const flatTree = computed(() => {
           <span class="count-num">{{ filteredTasks.length }}</span>
           <span class="count-sep"> / {{ topLevelTasks.length }}件</span>
         </span>
+        <button
+          v-if="hasAnySubtasks && viewMode !== 'kanban'"
+          class="expand-all-btn"
+          :title="allExpanded ? 'すべて折りたたむ' : 'すべて展開'"
+          @click="toggleAllSubtasks"
+        >
+          <svg v-if="allExpanded" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+            <polyline points="18 15 12 9 6 15"/>
+          </svg>
+          <svg v-else width="12" height="12" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+            <polyline points="6 9 12 15 18 9"/>
+          </svg>
+        </button>
         <button v-if="hasActiveFilters" class="clear-btn" @click="clearFilters">
           <svg width="11" height="11" fill="none" stroke="currentColor" stroke-width="2.5" viewBox="0 0 24 24">
             <line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/>
@@ -1203,6 +1228,21 @@ const flatTree = computed(() => {
   font-family: inherit;
 }
 .clear-btn:hover { background: var(--danger-light); color: var(--danger); }
+
+.expand-all-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 26px;
+  height: 26px;
+  background: none;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-sm);
+  cursor: pointer;
+  color: var(--color-text-muted);
+  transition: all 0.1s;
+}
+.expand-all-btn:hover { background: var(--color-background-mute); color: var(--color-text); }
 
 /* ── Filter panel ── */
 .filter-panel {
