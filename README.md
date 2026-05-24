@@ -15,9 +15,9 @@ AWS サーバーレス構成で作ったパーソナルタスク管理アプリ�
   └─ WSS ────► API Gateway ──► Lambda (Python)  ──► DynamoDB (Connections)
                                                  ──► ElastiCache Redis
 
-EventBridge Scheduler (毎時)
-  └─► ECS Fargate (リマインダーワーカー) ──► DynamoDB
-                                         ──► Discord Webhook
+EventBridge Scheduler (5分ごと)
+  └─► Lambda (リマインダーワーカー) ──► DynamoDB
+                                    ──► Discord Webhook
 ```
 
 ## 技術スタック
@@ -30,7 +30,7 @@ EventBridge Scheduler (毎時)
 | 認証 | Amazon Cognito（JWT検証は API Gateway が担当） |
 | リアルタイム | API Gateway WebSocket + ElastiCache Redis |
 | ホスティング | S3 + CloudFront (OAC) |
-| リマインダー | ECS Fargate + EventBridge Scheduler |
+| リマインダー | Lambda + EventBridge Scheduler (5分間隔) |
 | 通知 | アプリ内通知 + Discord Webhook |
 | IaC | CloudFormation + AWS SAM |
 | CI/CD | GitHub Actions (OIDC — 静的認証情報不要) |
@@ -58,8 +58,7 @@ EventBridge Scheduler (毎時)
 │   │       └── settings.py
 │   └── tests/                     # pytest (moto で DynamoDB モック)
 ├── ecs-task/
-│   ├── reminder.py                # リマインダーワーカー (EventBridge で毎時起動)
-│   ├── Dockerfile
+│   ├── reminder.py                # リマインダーワーカー Lambda (EventBridge で5分ごと起動)
 │   └── requirements.txt
 ├── frontend/
 │   ├── src/
@@ -74,21 +73,24 @@ EventBridge Scheduler (毎時)
     ├── base-infrastructure.yaml   # DynamoDB, Cognito, S3, CloudFront, VPC, ElastiCache
     ├── rest-api-role.yaml         # Lambda 実行ロール (REST)
     ├── websocket-role.yaml        # Lambda 実行ロール (WebSocket)
-    └── ecs-reminder.yaml          # ECS クラスタ, タスク定義, EventBridge スケジュール
+    └── ecs-reminder.yaml          # 旧 ECS スタック (廃止済み)
 ```
 
 ## 機能一覧
 
 - **タスク** — 作成・更新・削除。ステータス / 優先度 / 期限 / リマインダー対応
-- **サブタスク** — 階層構造。進捗バー表示
+- **サブタスク** — 階層構造。タスク一覧でサブタスク数バッジ（完了/合計）を表示。インライン展開可能
 - **担当者** — ワークスペースメンバーをタスクにアサイン
 - **カテゴリ & タグ** — カラー付きラベルで整理
 - **コメント** — タスクごとのコメントスレッド
-- **ワークスペース** — 複数ワークスペース対応。ロール制御 (owner / admin / member / viewer)
+- **ワークスペース** — 複数ワークスペース対応。ロール制御 (owner / admin / member / viewer)。削除時はタスク・メンバー等を一括カスケード削除
+- **タスク表示モード** — リスト / カテゴリ別グループ / かんばんボードを切り替え可能
 - **リアルタイム** — タスクの作成・更新・削除を WebSocket でプッシュ
-- **リマインダー** — `reminderAt` を設定すると ECS ワーカーがアプリ内通知 + Discord 通知を送信（毎時チェック）
+- **リマインダー** — `reminderAt` を設定すると Lambda ワーカーがアプリ内通知 + Discord 通知を送信（5分ごとチェック）
+- **期限超過通知** — 期限切れタスクを24時間ごとに通知（アプリ内 + Discord）
 - **Discord** — ワークスペース単位の Webhook。通知イベントを個別に設定可能
-- **アプリ内通知** — 既読・未読管理付き通知フィード（TTL 90日）
+- **アプリ内通知** — 既読・未読管理付き通知フィード。クリックで対象タスクへ遷移（TTL 90日）
+- **スワイプ操作** — 画面左端から右スワイプでサイドバーメニューを開閉（モバイル対応）
 - **認証** — Cognito でサインアップ / ログイン / パスワードリセット（メール認証不要）
 
 ## ローカル開発
@@ -145,9 +147,10 @@ aws cloudformation deploy \
 ```
 IAM → REST API ロール → WebSocket ロール
   └─► ベースインフラ (DynamoDB, Cognito, S3, CloudFront, VPC)
-        └─► バックエンド (SAM)        ─┐
-        └─► ECS イメージビルド・プッシュ ├─► ECS リマインダースタック
-        └─► フロントエンド (S3 sync)  ─┘
+        └─► バックエンド (SAM)           ─┐
+        │    └─ ReminderFunction も同梱    │
+        └─► 旧 ECS スタック削除 (cleanup) ─┤
+        └─► フロントエンド (S3 sync)    ─┘
 ```
 
 ## CI/CD パイプライン
