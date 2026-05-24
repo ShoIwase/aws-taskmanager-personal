@@ -327,6 +327,12 @@ def main() -> None:
             if events and 'task_due_soon' not in events:
                 continue
 
+            # 前回送信から NOTIFY_WINDOW_SECONDS 未満なら重複送信しない
+            last_sent = _int(ds.get('dueSoonNotifiedAt', 0))
+            if now - last_sent < NOTIFY_WINDOW_SECONDS:
+                logger.info('Due-soon digest already sent %ds ago for workspace %s, skipping', now - last_sent, ws_id)
+                continue
+
             ws_name = ws_item.get('name', ws_id)
             lines = []
             for t in ws_tasks[:20]:
@@ -344,6 +350,13 @@ def main() -> None:
                 f'📋 期限が近いタスク一覧 — {ws_name}',
                 description,
                 color=0x1976d2,
+            )
+
+            # 送信済み時刻を記録
+            dynamodb.Table(DISCORD_SETTINGS_TABLE).update_item(
+                Key={'workspaceId': ws_id},
+                UpdateExpression='SET dueSoonNotifiedAt = :ts',
+                ExpressionAttributeValues={':ts': now},
             )
         except Exception:
             logger.exception('Discord due-soon digest failed for workspace %s', ws_id)
