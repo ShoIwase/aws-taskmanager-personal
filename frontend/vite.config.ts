@@ -27,14 +27,9 @@ export default defineConfig(({ mode }) => ({
         ],
       },
       workbox: {
-        globPatterns: ['**/*.{js,css,html,svg,woff2}'],
-        runtimeCaching: [
-          {
-            urlPattern: /^https:\/\/.*\/api\//,
-            handler: 'NetworkFirst',
-            options: { cacheName: 'api-cache', networkTimeoutSeconds: 10 },
-          },
-        ],
+        // html を除外: index.html を SW がキャッシュすると旧チャンク参照が残り MIME エラーになる
+        // SPA ナビゲーションは CloudFront の 404→index.html フォールバックで対応
+        globPatterns: ['**/*.{js,css,svg,woff2}'],
       },
     }),
   ].filter(Boolean),
