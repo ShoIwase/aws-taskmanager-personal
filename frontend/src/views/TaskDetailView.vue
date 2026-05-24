@@ -37,15 +37,17 @@ const newSubtaskTitle = ref('')
 const addingSubtask   = ref(false)
 
 onMounted(async () => {
-  await wsStore.fetchMembers(wsId)
-  await wsStore.fetchCategories(wsId)
-  await wsStore.fetchTags(wsId)
   try {
+    await Promise.allSettled([
+      wsStore.fetchMembers(wsId),
+      wsStore.fetchCategories(wsId),
+      wsStore.fetchTags(wsId),
+    ])
     task.value     = await tasksApi.get(wsId, taskId)
     const resp     = await commentsApi.list(wsId, taskId)
     comments.value = resp.comments
   } catch {
-    error.value = 'タスクの読み込みに失敗しました'
+    error.value = 'タスクが見つかりませんでした（削除済みの可能性があります）'
   } finally {
     loading.value = false
   }
@@ -227,7 +229,7 @@ function memberName(userId: string): string {
     <!-- Error -->
     <div v-else-if="error" class="error-state">
       <p>{{ error }}</p>
-      <button class="btn-ghost" @click="router.push(`/workspaces/${wsId}`)">戻る</button>
+      <button class="btn-ghost" @click="router.back()">戻る</button>
     </div>
 
     <template v-else-if="task">
