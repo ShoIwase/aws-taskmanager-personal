@@ -30,6 +30,9 @@ export default defineConfig(({ mode }) => ({
         // html を除外: index.html を SW がキャッシュすると旧チャンク参照が残り MIME エラーになる
         // SPA ナビゲーションは CloudFront の 404→index.html フォールバックで対応
         globPatterns: ['**/*.{js,css,svg,woff2}'],
+        // navigateFallback を null にしないと VitePWA が index.html を SW フォールバックに
+        // 設定しようとして non-precached-url エラーになる
+        navigateFallback: null,
       },
     }),
   ].filter(Boolean),
