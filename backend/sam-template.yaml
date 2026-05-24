@@ -47,6 +47,28 @@ Globals:
 Resources:
 
   # =========================================================
+  # Gateway Responses — Cognito Authorizer の 401/403 にも CORS ヘッダーを付与
+  # 付与しないとブラウザが CORS エラーとして処理し、クライアントの 401 リトライが動かない
+  # =========================================================
+  GatewayResponse4XX:
+    Type: AWS::ApiGateway::GatewayResponse
+    Properties:
+      RestApiId: !Ref TaskManagerApi
+      ResponseType: DEFAULT_4XX
+      ResponseParameters:
+        gatewayresponse.header.Access-Control-Allow-Origin: !Sub "'https://${FrontendDomain}'"
+        gatewayresponse.header.Access-Control-Allow-Headers: "'Authorization,Content-Type'"
+
+  GatewayResponse5XX:
+    Type: AWS::ApiGateway::GatewayResponse
+    Properties:
+      RestApiId: !Ref TaskManagerApi
+      ResponseType: DEFAULT_5XX
+      ResponseParameters:
+        gatewayresponse.header.Access-Control-Allow-Origin: !Sub "'https://${FrontendDomain}'"
+        gatewayresponse.header.Access-Control-Allow-Headers: "'Authorization,Content-Type'"
+
+  # =========================================================
   # REST API
   # =========================================================
   TaskManagerApi:
