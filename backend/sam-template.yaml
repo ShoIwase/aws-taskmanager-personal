@@ -497,6 +497,7 @@ Resources:
       Environment:
         Variables:
           NOTIFY_WINDOW_SECONDS: '86400'
+          APP_URL: !Sub 'https://${FrontendDomain}'
       Policies:
         - Statement:
             - Effect: Allow
@@ -517,6 +518,7 @@ Resources:
               Action: [dynamodb:UpdateItem]
               Resource:
                 - !Sub 'arn:aws:dynamodb:${AWS::Region}:${AWS::AccountId}:table/TaskManager-Tasks-${EnvironmentName}'
+                - !Sub 'arn:aws:dynamodb:${AWS::Region}:${AWS::AccountId}:table/TaskManager-DiscordSettings-${EnvironmentName}'
       Events:
         ReminderSchedule:
           Type: ScheduleV2
