@@ -59,7 +59,7 @@ const PRIORITY_STYLES: Record<string, { color: string; label: string }> = {
 }
 
 function goTask(task: Task) {
-  router.push(`/workspaces/${task.workspaceId}/tasks/${task.taskId}`)
+  router.push(`/workspaces/${task.workspaceId}/tasks/${task.taskId}`).catch(() => {})
 }
 
 function isOverdue(ts: number | undefined) {

@@ -199,7 +199,7 @@ function openEdit(task: Task) {
     description: task.description ?? '',
     status:      task.status,
     priority:    task.priority,
-    dueDate:     task.dueDate ? new Date(task.dueDate * 1000).toISOString().slice(0, 10) : '',
+    dueDate:     task.dueDate ? toLocalDateTimeStr(task.dueDate).slice(0, 10) : '',
     reminderAt:  task.reminderAt ? toLocalDateTimeStr(task.reminderAt) : '',
     categoryId:  task.categoryId ?? '',
     tagIds:      (task.tags ?? []).map(t => t.tagId),
