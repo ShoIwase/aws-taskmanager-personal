@@ -267,7 +267,7 @@ def main() -> None:
                 create_notification(
                     uid,
                     f'リマインダー: {title}',
-                    f'期限: {due_str}  ステータス: {task.get("status", "")}',
+                    f'期限: {due_str}  ステータス: {status_label}',
                     {'workspaceId': ws_id, 'taskId': task_id},
                 )
             except Exception:

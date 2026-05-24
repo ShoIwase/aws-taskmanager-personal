@@ -30,7 +30,9 @@ async function openNotif(n: { notificationId: string; isRead: boolean; metadata?
   }
   const { taskId, workspaceId } = n.metadata ?? {}
   if (workspaceId && taskId) {
-    router.push(`/workspaces/${workspaceId}/tasks/${taskId}`)
+    router.push(`/workspaces/${workspaceId}/tasks/${taskId}`).catch(() => {
+      // ワークスペース/タスクが削除済みの場合は何もしない
+    })
   }
 }
 </script>
