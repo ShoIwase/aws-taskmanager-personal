@@ -21,10 +21,10 @@ Globals:
   Function:
     Runtime: python3.12
     Timeout: 30
-    MemorySize: 1769
+    MemorySize: 512
     Architectures:
       - x86_64
-    Tracing: Active
+    Tracing: PassThrough
     Environment:
       Variables:
         ENVIRONMENT:              !Ref EnvironmentName
@@ -54,7 +54,6 @@ Resources:
     Properties:
       Name: !Sub 'TaskManager-REST-API-${EnvironmentName}'
       StageName: !Ref EnvironmentName
-      TracingEnabled: true
       Cors:
         AllowMethods: "'GET,POST,PUT,PATCH,DELETE,OPTIONS'"
         AllowHeaders: "'Authorization,Content-Type'"
