@@ -34,7 +34,8 @@ TASKS_TABLE            = os.environ['TASKS_TABLE']
 TASK_ASSIGNEES_TABLE   = os.environ['TASK_ASSIGNEES_TABLE']
 NOTIFICATIONS_TABLE    = os.environ['NOTIFICATIONS_TABLE']
 DISCORD_SETTINGS_TABLE = os.environ['DISCORD_SETTINGS_TABLE']
-WORKSPACES_TABLE       = os.environ['WORKSPACES_TABLE']
+WORKSPACES_TABLE          = os.environ['WORKSPACES_TABLE']
+WORKSPACE_MEMBERS_TABLE   = os.environ['WORKSPACE_MEMBERS_TABLE']
 
 STATUS_LABEL = {
     'todo':        '未着手',
@@ -144,6 +145,14 @@ def get_assignees(workspace_id: str, task_id: str) -> list[str]:
         KeyConditionExpression=boto3.dynamodb.conditions.Key('taskId').eq(task_id),
     )
     return [item['userId'] for item in resp.get('Items', [])]
+
+
+def get_workspace_member_ids(workspace_id: str) -> set[str]:
+    """Return set of userId who are current members of the workspace."""
+    resp = dynamodb.Table(WORKSPACE_MEMBERS_TABLE).query(
+        KeyConditionExpression=boto3.dynamodb.conditions.Key('workspaceId').eq(workspace_id),
+    )
+    return {item['userId'] for item in resp.get('Items', [])}
 
 
 def create_notification(user_id: str, title: str, body: str, metadata: dict) -> None:
@@ -354,9 +363,10 @@ def main() -> None:
 
         ws_item = get_workspace(ws_id)
         if not ws_item:
-            logger.info('Workspace %s no longer exists, skipping overdue for task %s', ws_id, task_id)
+            logger.info('Workspace %s no longer exists, silencing overdue for task %s', ws_id, task_id)
             try:
-                set_overdue_notified(ws_id, task_id, now)
+                # 10年先にセットして事実上永続サイレンス
+                set_overdue_notified(ws_id, task_id, now + 10 * 365 * 86400)
             except Exception:
                 pass
             continue
@@ -367,8 +377,24 @@ def main() -> None:
         status_label = STATUS_LABEL.get(task.get('status', ''), task.get('status', ''))
         ws_name = ws_item.get('name', ws_id)
 
-        # In-app notifications
-        assignees = get_assignees(ws_id, task_id) or ([task['createdBy']] if task.get('createdBy') else [])
+        # ワークスペースのメンバーのみ通知（退出済みユーザーを除外）
+        try:
+            member_ids = get_workspace_member_ids(ws_id)
+        except Exception:
+            logger.exception('Failed to get members for workspace %s', ws_id)
+            member_ids = None
+
+        candidates = get_assignees(ws_id, task_id) or ([task['createdBy']] if task.get('createdBy') else [])
+        assignees = [uid for uid in candidates if member_ids is None or uid in member_ids]
+
+        if not assignees:
+            logger.info('No active members to notify for task %s, skipping', task_id)
+            try:
+                set_overdue_notified(ws_id, task_id, now)
+            except Exception:
+                pass
+            continue
+
         for uid in assignees:
             try:
                 create_notification(
