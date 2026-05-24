@@ -20,7 +20,7 @@ const { connect, connected } = useWebSocket(wsId)
 // ── View mode ──────────────────────────────────────────────────────────────────
 const viewMode    = ref<'list' | 'grouped' | 'tree' | 'kanban'>('list')
 const showFilters = ref(
-  !!(route.query.status || route.query.priority || route.query.category || route.query.mine)
+  !!(route.query.status || route.query.priority || route.query.category || route.query.mine || route.query.archived)
 )
 
 // ── Filters (URL-persisted) ────────────────────────────────────────────────────
@@ -29,17 +29,19 @@ const priorityFilter = ref<TaskPriority | ''>((route.query.priority as TaskPrior
 const categoryFilter = ref((route.query.category as string) || '')
 const keyword        = ref((route.query.q as string) || '')
 const myTasksOnly    = ref(route.query.mine === '1')
+const showArchived   = ref(route.query.archived === '1')
 const sortOrder      = ref<'created_desc' | 'created_asc' | 'due_asc' | 'due_desc'>(
   (route.query.sort as 'created_desc' | 'created_asc' | 'due_asc' | 'due_desc') || 'created_desc'
 )
 
-watch([statusFilter, priorityFilter, categoryFilter, keyword, myTasksOnly, sortOrder], () => {
+watch([statusFilter, priorityFilter, categoryFilter, keyword, myTasksOnly, showArchived, sortOrder], () => {
   const q: Record<string, string> = {}
   if (statusFilter.value)   q.status   = statusFilter.value
   if (priorityFilter.value) q.priority = priorityFilter.value
   if (categoryFilter.value) q.category = categoryFilter.value
   if (keyword.value)        q.q        = keyword.value
   if (myTasksOnly.value)    q.mine     = '1'
+  if (showArchived.value)   q.archived = '1'
   if (sortOrder.value !== 'created_desc') q.sort = sortOrder.value
   router.replace({ query: q })
 }, { flush: 'post' })
@@ -147,8 +149,21 @@ onMounted(async () => {
 // ── Computed ───────────────────────────────────────────────────────────────────
 const topLevelTasks = computed(() => taskStore.list.filter(t => !t.parentId))
 
+const ARCHIVE_CUTOFF_SEC = 7 * 24 * 3600
+
 const filteredTasks = computed(() => {
   let tasks = topLevelTasks.value
+
+  // 完了・キャンセルから1週間経ったタスクはデフォルト非表示
+  // ステータスフィルターで done/cancelled を明示指定した場合、または showArchived 時は全件表示
+  if (!showArchived.value && !['done', 'cancelled'].includes(statusFilter.value)) {
+    const cutoff = Date.now() / 1000 - ARCHIVE_CUTOFF_SEC
+    tasks = tasks.filter(t =>
+      (t.status !== 'done' && t.status !== 'cancelled') ||
+      t.updatedAt > cutoff
+    )
+  }
+
   if (statusFilter.value)   tasks = tasks.filter(t => t.status === statusFilter.value)
   if (priorityFilter.value) tasks = tasks.filter(t => t.priority === priorityFilter.value)
   if (categoryFilter.value) tasks = tasks.filter(t => t.categoryId === categoryFilter.value)
@@ -174,7 +189,7 @@ const filteredTasks = computed(() => {
 })
 
 const hasActiveFilters = computed(() =>
-  !!(statusFilter.value || priorityFilter.value || categoryFilter.value || keyword.value || myTasksOnly.value)
+  !!(statusFilter.value || priorityFilter.value || categoryFilter.value || keyword.value || myTasksOnly.value || showArchived.value)
 )
 
 const workspaceName = computed(() => wsStore.current?.name ?? 'ワークスペース')
@@ -276,7 +291,7 @@ async function duplicateTask(task: Task) {
 
 function clearFilters() {
   statusFilter.value = ''; priorityFilter.value = ''; categoryFilter.value = ''
-  keyword.value = ''; myTasksOnly.value = false
+  keyword.value = ''; myTasksOnly.value = false; showArchived.value = false
 }
 
 // ── UI helpers ─────────────────────────────────────────────────────────────────
@@ -442,7 +457,7 @@ const flatTree = computed(() => {
         </svg>
         フィルター
         <span v-if="hasActiveFilters" class="filter-badge">
-          {{ [statusFilter,priorityFilter,categoryFilter,myTasksOnly?'1':''].filter(Boolean).length }}
+          {{ [statusFilter,priorityFilter,categoryFilter,myTasksOnly?'1':'',showArchived?'1':''].filter(Boolean).length }}
         </span>
       </button>
 
@@ -500,6 +515,10 @@ const flatTree = computed(() => {
         <label class="my-tasks-toggle">
           <input v-model="myTasksOnly" type="checkbox" />
           自分のみ
+        </label>
+        <label class="my-tasks-toggle">
+          <input v-model="showArchived" type="checkbox" />
+          完了・キャンセル済みを表示
         </label>
       </div>
     </Transition>
