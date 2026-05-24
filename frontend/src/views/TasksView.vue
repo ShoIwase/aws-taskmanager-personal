@@ -664,9 +664,8 @@ const orderedGroups = computed(() => {
 
         <!-- Task list -->
         <ul v-else class="task-list" :class="{ 'bulk-active': showBulkBar }">
+        <template v-for="task in filteredTasks" :key="task.taskId">
         <li
-          v-for="task in filteredTasks"
-          :key="task.taskId"
           class="task-card"
           :class="{ selected: selectedIds.has(task.taskId) }"
           role="button"
@@ -748,13 +747,45 @@ const orderedGroups = computed(() => {
               <span v-for="a in (task.assignees ?? []).slice(0,2)" :key="a.userId" class="assignee-avatar" :title="a.displayName">
                 {{ (a.displayName || a.email).slice(0,1).toUpperCase() }}
               </span>
-              <span v-if="subtaskCount(task.taskId)" class="subtask-badge">
+              <button
+                v-if="subtaskCount(task.taskId)"
+                class="subtask-toggle-btn"
+                :class="{ open: expandedSubtasks.has(task.taskId) }"
+                :title="expandedSubtasks.has(task.taskId) ? 'サブタスクを閉じる' : 'サブタスクを展開'"
+                @click.stop="toggleSubtasks(task.taskId)"
+              >
                 <svg width="9" height="9" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><polyline points="9 11 12 14 22 4"/><path d="M21 12v7a2 2 0 01-2 2H5a2 2 0 01-2-2V5a2 2 0 012-2h11"/></svg>
                 {{ subtasksDoneCount(task.taskId) }}/{{ subtaskCount(task.taskId) }}
-              </span>
+                <svg class="expand-arrow" width="8" height="8" fill="none" stroke="currentColor" stroke-width="2.5" viewBox="0 0 24 24">
+                  <polyline points="6 9 12 15 18 9"/>
+                </svg>
+              </button>
             </div>
           </div>
         </li>
+
+        <!-- Inline subtasks (list view) -->
+        <li v-if="expandedSubtasks.has(task.taskId)" class="subtask-inline-wrapper">
+          <ul class="subtask-inline-list">
+            <li
+              v-for="sub in getSubtasks(task.taskId)"
+              :key="sub.taskId"
+              class="subtask-inline-item"
+              role="button"
+              tabindex="0"
+              @click="router.push(`/workspaces/${wsId}/tasks/${sub.taskId}`)"
+              @keydown.enter="router.push(`/workspaces/${wsId}/tasks/${sub.taskId}`)"
+            >
+              <svg class="subtask-indent-icon" width="10" height="10" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                <polyline points="9 18 15 12 9 6"/>
+              </svg>
+              <span class="status-chip sm" :style="STATUS_STYLES[sub.status]">{{ STATUS_LABELS[sub.status] }}</span>
+              <span class="subtask-inline-title">{{ sub.title }}</span>
+              <span v-if="sub.dueDate" class="subtask-due" :class="{ overdue: isOverdue(sub.dueDate) }">{{ formatDate(sub.dueDate) }}</span>
+            </li>
+          </ul>
+        </li>
+        </template>
       </ul>
       </template>
 
