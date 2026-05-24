@@ -239,6 +239,7 @@ function toggleAssignee(userId: string) {
 }
 
 async function onSubmit() {
+  if (submitting.value) return
   if (!form.value.title.trim()) { formError.value = 'タイトルは必須です'; return }
   submitting.value = true
   formError.value  = ''

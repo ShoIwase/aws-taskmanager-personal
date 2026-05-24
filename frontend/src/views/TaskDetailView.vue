@@ -149,7 +149,7 @@ async function deleteComment(c: Comment) {
 
 // ── Subtask ───────────────────────────────────────────────────────────────────
 async function addSubtask() {
-  if (!newSubtaskTitle.value.trim()) return
+  if (addingSubtask.value || !newSubtaskTitle.value.trim()) return
   addingSubtask.value = true
   try {
     await taskStore.create(wsId, { title: newSubtaskTitle.value.trim(), parentId: taskId })
