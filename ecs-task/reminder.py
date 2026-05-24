@@ -46,6 +46,7 @@ STATUS_LABEL = {
 }
 # How many seconds ahead for dueDate-based notifications (default: 24 h)
 NOTIFY_WINDOW_SECONDS = int(os.environ.get('NOTIFY_WINDOW_SECONDS', str(24 * 3600)))
+APP_URL               = os.environ.get('APP_URL', '').rstrip('/')
 # TTL for in-app notifications: 90 days
 NOTIF_TTL_SECONDS     = 90 * 24 * 3600
 
@@ -201,14 +202,11 @@ def get_discord_settings(workspace_id: str) -> dict | None:
     return item
 
 
-def send_discord_embed(webhook_url: str, title: str, description: str, color: int = 0xf57c00) -> None:
-    payload = json.dumps({
-        'embeds': [{
-            'title':       title,
-            'description': description,
-            'color':       color,
-        }]
-    }).encode()
+def send_discord_embed(webhook_url: str, title: str, description: str, color: int = 0xf57c00, url: str | None = None) -> None:
+    embed: dict = {'title': title, 'description': description, 'color': color}
+    if url:
+        embed['url'] = url
+    payload = json.dumps({'embeds': [embed]}).encode()
     req = urllib.request.Request(
         webhook_url,
         data=payload,
@@ -279,11 +277,13 @@ def main() -> None:
             if ds:
                 events = ds.get('events', [])
                 if not events or 'task_reminder' in events:
+                    task_url = f'{APP_URL}/workspaces/{ws_id}/tasks/{task_id}' if APP_URL else None
                     send_discord_embed(
                         ds['webhookUrl'],
                         f'⏰ リマインダー: {title}',
                         f'**期限**: {due_str}\n**ステータス**: {status_label}\n**ワークスペース**: {ws_name}',
                         color=0xf57c00,
+                        url=task_url,
                     )
         except Exception:
             logger.exception('Discord notification failed for workspace %s', ws_id)
@@ -345,11 +345,13 @@ def main() -> None:
             if len(by_ws[ws_id]) > 20:
                 description += f'\n…他 {len(by_ws[ws_id]) - 20} 件'
 
+            ws_url = f'{APP_URL}/workspaces/{ws_id}' if APP_URL else None
             send_discord_embed(
                 ds['webhookUrl'],
                 f'📋 期限が近いタスク一覧 — {ws_name}',
                 description,
                 color=0x1976d2,
+                url=ws_url,
             )
 
             # 送信済み時刻を記録
@@ -425,11 +427,13 @@ def main() -> None:
             if ds:
                 events = ds.get('events', [])
                 if not events or 'task_overdue' in events:
+                    task_url = f'{APP_URL}/workspaces/{ws_id}/tasks/{task_id}' if APP_URL else None
                     send_discord_embed(
                         ds['webhookUrl'],
                         f'⏰ 期限リマインダー: {title}',
                         f'**期限**: {due_str}\n**ステータス**: {status_label}\n**ワークスペース**: {ws_name}',
                         color=0xf59e0b,
+                        url=task_url,
                     )
         except Exception:
             logger.exception('Discord overdue notification failed for workspace %s', ws_id)
