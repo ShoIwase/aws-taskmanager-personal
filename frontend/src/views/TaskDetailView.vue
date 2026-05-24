@@ -332,8 +332,8 @@ function memberName(userId: string): string {
             <p class="desc-text">{{ task.description }}</p>
           </div>
 
-          <!-- Subtasks -->
-          <section class="section">
+          <!-- Subtasks (サブタスクにはサブタスクを登録不可) -->
+          <section v-if="!task.parentId" class="section">
             <div class="section-header">
               <h2 class="section-title">サブタスク</h2>
               <span v-if="task.subtasks?.length" class="section-badge">

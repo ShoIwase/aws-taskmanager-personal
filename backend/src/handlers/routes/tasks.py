@@ -336,6 +336,8 @@ def create_task(ws_id: str):
         ).get('Item')
         if not parent:
             return err('Parent task not found in this workspace')
+        if parent.get('parentId'):
+            return err('Cannot create a subtask of a subtask')
 
     task_id = new_id()
     now     = now_ts()
@@ -441,10 +443,13 @@ def update_task(ws_id: str, task_id: str):
         ).get('Item'):
             return err('Category not found in this workspace')
     if body.parentId:
-        if not tbl(TASKS_TABLE).get_item(
+        parent = tbl(TASKS_TABLE).get_item(
             Key={'workspaceId': ws_id, 'taskId': body.parentId}
-        ).get('Item'):
+        ).get('Item')
+        if not parent:
             return err('Parent task not found in this workspace')
+        if parent.get('parentId'):
+            return err('Cannot create a subtask of a subtask')
 
     now  = now_ts()
     expr = 'SET updatedAt = :ts'
