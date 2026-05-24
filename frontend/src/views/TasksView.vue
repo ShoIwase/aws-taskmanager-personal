@@ -18,7 +18,7 @@ const authStore = useAuthStore()
 const { connect, connected } = useWebSocket(wsId)
 
 // ── View mode ──────────────────────────────────────────────────────────────────
-const viewMode    = ref<'list' | 'grouped' | 'kanban'>('list')
+const viewMode    = ref<'list' | 'grouped' | 'tree' | 'kanban'>('list')
 const showFilters = ref(
   !!(route.query.status || route.query.priority || route.query.category || route.query.mine)
 )
@@ -381,6 +381,12 @@ const orderedGroups = computed(() => {
           <button class="toggle-btn" :class="{ active: viewMode === 'grouped' }" title="カテゴリグループ" @click="viewMode = 'grouped'">
             <svg width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
               <path d="M3 5h18M3 10h12M3 15h18M3 20h12"/>
+            </svg>
+          </button>
+          <button class="toggle-btn" :class="{ active: viewMode === 'tree' }" title="ツリー" @click="viewMode = 'tree'">
+            <svg width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+              <line x1="6" y1="3" x2="6" y2="21"/>
+              <polyline points="6 7 10 7"/><polyline points="6 12 14 12"/><polyline points="6 17 10 17"/>
             </svg>
           </button>
           <button class="toggle-btn" :class="{ active: viewMode === 'kanban' }" title="カンバン" @click="viewMode = 'kanban'">
@@ -875,6 +881,131 @@ const orderedGroups = computed(() => {
             </template>
           </ul>
         </div>
+      </div>
+
+      <!-- ── Tree view ── -->
+      <div v-else-if="viewMode === 'tree'" class="tree-view">
+        <div v-if="!filteredTasks.length" class="empty-state">
+          <div class="empty-icon">
+            <svg width="24" height="24" fill="none" stroke="currentColor" stroke-width="1.5" viewBox="0 0 24 24">
+              <polyline points="9 11 12 14 22 4"/>
+              <path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"/>
+            </svg>
+          </div>
+          <p class="empty-title">{{ hasActiveFilters ? '条件に一致するタスクがありません' : 'タスクがまだありません' }}</p>
+          <button v-if="hasActiveFilters" class="btn-ghost" @click="clearFilters">フィルターをクリア</button>
+          <button v-else class="btn-primary" @click="openCreate">最初のタスクを追加</button>
+        </div>
+
+        <ul v-else class="tree-list">
+          <li v-for="task in filteredTasks" :key="task.taskId" class="tree-node">
+            <!-- Root task -->
+            <div
+              class="tree-row tree-root"
+              role="button"
+              tabindex="0"
+              @click="router.push(`/workspaces/${wsId}/tasks/${task.taskId}`)"
+              @keydown.enter="router.push(`/workspaces/${wsId}/tasks/${task.taskId}`)"
+            >
+              <div class="tree-priority-stripe" :style="{ background: PRIORITY_COLORS[task.priority] }"></div>
+              <div class="tree-row-content">
+                <div class="tree-row-top">
+                  <span class="task-title">{{ task.title }}</span>
+                  <div class="tree-row-right">
+                    <div class="status-wrap" @click.stop>
+                      <span class="status-chip" :style="STATUS_STYLES[task.status]">{{ STATUS_LABELS[task.status] }}</span>
+                      <select class="status-overlay" :value="task.status" @change="onStatusChange(task, ($event.target as HTMLSelectElement).value as TaskStatus)">
+                        <option v-for="(label, val) in STATUS_LABELS" :key="val" :value="val">{{ label }}</option>
+                      </select>
+                    </div>
+                    <div class="card-actions" @click.stop>
+                      <button class="icon-btn" title="編集" @click="openEdit(task)">
+                        <svg width="12" height="12" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                          <path d="M11 4H4a2 2 0 00-2 2v14a2 2 0 002 2h14a2 2 0 002-2v-7"/>
+                          <path d="M18.5 2.5a2.121 2.121 0 013 3L12 15l-4 1 1-4 9.5-9.5z"/>
+                        </svg>
+                      </button>
+                      <button class="icon-btn danger" title="削除" @click="onDelete(task)">
+                        <svg width="12" height="12" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                          <polyline points="3 6 5 6 21 6"/>
+                          <path d="M19 6v14a2 2 0 01-2 2H7a2 2 0 01-2-2V6m3 0V4a1 1 0 011-1h4a1 1 0 011 1v2"/>
+                        </svg>
+                      </button>
+                    </div>
+                  </div>
+                </div>
+                <div class="task-meta">
+                  <span v-if="task.dueDate" class="meta-tag" :class="{ overdue: isOverdue(task.dueDate) }">
+                    <svg width="10" height="10" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                      <rect x="3" y="4" width="18" height="18" rx="2"/><line x1="16" y1="2" x2="16" y2="6"/>
+                      <line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/>
+                    </svg>
+                    {{ formatDate(task.dueDate) }}
+                  </span>
+                  <span v-if="categoryName(task.categoryId)" class="cat-tag">{{ categoryName(task.categoryId) }}</span>
+                  <span v-for="tag in (task.tags ?? []).slice(0,2)" :key="tag.tagId" class="tag-chip" :style="{ background: tag.color }">{{ tag.name }}</span>
+                  <span v-for="a in (task.assignees ?? []).slice(0,2)" :key="a.userId" class="assignee-avatar" :title="a.displayName">
+                    {{ (a.displayName || a.email).slice(0,1).toUpperCase() }}
+                  </span>
+                </div>
+              </div>
+            </div>
+
+            <!-- Subtasks (depth 1) -->
+            <ul v-if="getSubtasks(task.taskId).length" class="tree-children">
+              <li v-for="sub in getSubtasks(task.taskId)" :key="sub.taskId" class="tree-node">
+                <div
+                  class="tree-row tree-child"
+                  role="button"
+                  tabindex="0"
+                  @click="router.push(`/workspaces/${wsId}/tasks/${sub.taskId}`)"
+                  @keydown.enter="router.push(`/workspaces/${wsId}/tasks/${sub.taskId}`)"
+                >
+                  <div class="tree-connector" aria-hidden="true">
+                    <svg width="16" height="20" viewBox="0 0 16 20" fill="none">
+                      <path d="M2 0 L2 10 Q2 16 8 16 L16 16" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" fill="none"/>
+                    </svg>
+                  </div>
+                  <div class="tree-row-content">
+                    <div class="tree-row-top">
+                      <span class="status-chip sm" :style="STATUS_STYLES[sub.status]">{{ STATUS_LABELS[sub.status] }}</span>
+                      <span class="task-title">{{ sub.title }}</span>
+                      <span v-if="getSubtasks(sub.taskId).length" class="subtask-badge">
+                        <svg width="9" height="9" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><polyline points="9 11 12 14 22 4"/><path d="M21 12v7a2 2 0 01-2 2H5a2 2 0 01-2-2V5a2 2 0 012-2h11"/></svg>
+                        {{ subtasksDoneCount(sub.taskId) }}/{{ subtaskCount(sub.taskId) }}
+                      </span>
+                    </div>
+                  </div>
+                </div>
+
+                <!-- Sub-subtasks (depth 2) -->
+                <ul v-if="getSubtasks(sub.taskId).length" class="tree-children tree-grandchildren">
+                  <li v-for="subsub in getSubtasks(sub.taskId)" :key="subsub.taskId" class="tree-node">
+                    <div
+                      class="tree-row tree-child"
+                      role="button"
+                      tabindex="0"
+                      @click="router.push(`/workspaces/${wsId}/tasks/${subsub.taskId}`)"
+                      @keydown.enter="router.push(`/workspaces/${wsId}/tasks/${subsub.taskId}`)"
+                    >
+                      <div class="tree-connector" aria-hidden="true">
+                        <svg width="16" height="20" viewBox="0 0 16 20" fill="none">
+                          <path d="M2 0 L2 10 Q2 16 8 16 L16 16" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" fill="none"/>
+                        </svg>
+                      </div>
+                      <div class="tree-row-content">
+                        <div class="tree-row-top">
+                          <span class="status-chip sm" :style="STATUS_STYLES[subsub.status]">{{ STATUS_LABELS[subsub.status] }}</span>
+                          <span class="task-title">{{ subsub.title }}</span>
+                        </div>
+                      </div>
+                    </div>
+                  </li>
+                </ul>
+              </li>
+            </ul>
+          </li>
+        </ul>
       </div>
     </template>
   </div>
@@ -1624,5 +1755,82 @@ const orderedGroups = computed(() => {
   .field-row { grid-template-columns: 1fr; }
   .toolbar { flex-wrap: wrap; }
   .toolbar-right { order: -1; width: 100%; justify-content: flex-end; }
+}
+
+/* ── Tree view ── */
+.tree-view { display: flex; flex-direction: column; gap: 0; }
+.tree-list { list-style: none; padding: 0; margin: 0; display: flex; flex-direction: column; gap: 0.375rem; }
+.tree-node { display: flex; flex-direction: column; gap: 0; }
+
+.tree-row {
+  display: flex;
+  align-items: stretch;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-lg);
+  background: var(--color-background-soft);
+  cursor: pointer;
+  transition: box-shadow 0.12s, background 0.12s;
+  overflow: hidden;
+  min-height: 52px;
+}
+.tree-row:hover { box-shadow: var(--shadow-sm); background: var(--color-background-mute); }
+
+.tree-priority-stripe {
+  width: 3px;
+  flex-shrink: 0;
+  background: var(--color-border);
+}
+
+.tree-row-content {
+  flex: 1;
+  padding: 0.6rem 0.85rem;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+}
+
+.tree-row-top {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  min-width: 0;
+}
+.tree-row-top .task-title { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+.tree-row-right {
+  display: flex;
+  align-items: center;
+  gap: 0.375rem;
+  flex-shrink: 0;
+}
+
+/* Children */
+.tree-children {
+  list-style: none;
+  padding: 0;
+  margin: 0.25rem 0 0 1.25rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+  border-left: 1.5px solid var(--color-border);
+}
+.tree-grandchildren { margin-left: 1.25rem; }
+
+.tree-child {
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+  background: var(--color-background);
+  min-height: 40px;
+}
+.tree-child:hover { background: var(--color-background-soft); }
+.tree-child .tree-row-content { padding: 0.45rem 0.75rem; }
+
+.tree-connector {
+  display: flex;
+  align-items: center;
+  padding-left: 0.5rem;
+  color: var(--color-border);
+  flex-shrink: 0;
 }
 </style>

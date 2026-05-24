@@ -21,7 +21,7 @@ const error    = ref('')
 
 // ── Edit task ─────────────────────────────────────────────────────────────────
 const editing  = ref(false)
-const editForm = ref({ title: '', description: '', status: 'todo' as TaskStatus, priority: 'medium' as TaskPriority, dueDate: '', reminderAt: '' })
+const editForm = ref({ title: '', description: '', status: 'todo' as TaskStatus, priority: 'medium' as TaskPriority, dueDate: '', reminderAt: '', categoryId: '' })
 const editError = ref('')
 const saving   = ref(false)
 
@@ -60,6 +60,7 @@ function openEdit() {
     priority:    task.value.priority,
     dueDate:     task.value.dueDate   ? toLocalDateTimeStr(task.value.dueDate,   true)  : '',
     reminderAt:  task.value.reminderAt ? toLocalDateTimeStr(task.value.reminderAt, false) : '',
+    categoryId:  task.value.categoryId ?? '',
   }
   editError.value = ''
   editing.value   = true
@@ -75,6 +76,7 @@ async function saveEdit() {
       description: editForm.value.description.trim() || undefined,
       status:      editForm.value.status,
       priority:    editForm.value.priority,
+      categoryId:  editForm.value.categoryId || undefined,
       dueDate:     editForm.value.dueDate
         ? Math.floor(new Date(editForm.value.dueDate).getTime() / 1000)
         : null,
@@ -278,6 +280,13 @@ function memberName(userId: string): string {
             <div class="field">
               <label>リマインダー</label>
               <input v-model="editForm.reminderAt" type="datetime-local" step="300" />
+            </div>
+            <div v-if="wsStore.catList.length" class="field">
+              <label>カテゴリ</label>
+              <select v-model="editForm.categoryId">
+                <option value="">なし</option>
+                <option v-for="c in wsStore.catList" :key="c.categoryId" :value="c.categoryId">{{ c.name }}</option>
+              </select>
             </div>
             <p v-if="editError" class="error-msg" role="alert">{{ editError }}</p>
           </div>

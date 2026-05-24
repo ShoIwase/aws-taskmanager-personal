@@ -147,6 +147,7 @@ Resources:
             ResponsePagePath: /index.html
             ErrorCachingMinTTL: 0
         HttpVersion: http2and3
+        PriceClass: PriceClass_200
 
   # === Route53 DNS Record ===
   FrontendDnsRecord:
