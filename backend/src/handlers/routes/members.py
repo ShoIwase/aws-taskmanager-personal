@@ -7,6 +7,7 @@ from common import (
     new_id, now_ts, create_notification,
     Key, dynamodb,
     WORKSPACE_MEMBERS_TABLE, USERS_TABLE, COGNITO_USER_POOL_ID,
+    TASK_ASSIGNEES_TABLE,
     ROLE_ORDER, cognito,
 )
 
@@ -195,4 +196,16 @@ def remove_member(ws_id: str, member_id: str):
         return err('Cannot remove the workspace owner', 403)
 
     tbl(WORKSPACE_MEMBERS_TABLE).delete_item(Key={'workspaceId': ws_id, 'userId': member_id})
+
+    # このユーザーのワークスペース内タスクアサインを削除
+    assignments = tbl(TASK_ASSIGNEES_TABLE).query(
+        IndexName='UserWorkspaceIdx',
+        KeyConditionExpression=Key('userId').eq(member_id),
+    ).get('Items', [])
+    ws_assignments = [a for a in assignments if a.get('workspaceId') == ws_id]
+    if ws_assignments:
+        with tbl(TASK_ASSIGNEES_TABLE).batch_writer() as bw:
+            for a in ws_assignments:
+                bw.delete_item(Key={'taskId': a['taskId'], 'userId': member_id})
+
     return ok({'message': 'Member removed'})

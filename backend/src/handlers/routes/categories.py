@@ -6,7 +6,7 @@ from pydantic import BaseModel, Field, field_validator, ValidationError
 
 from common import (
     ok, err, validation_err, tbl, get_user_id, require_membership, new_id, now_ts,
-    Key, CATEGORIES_TABLE,
+    Key, Attr, CATEGORIES_TABLE, TASKS_TABLE,
 )
 
 router = Router()
@@ -118,4 +118,24 @@ def delete_category(ws_id: str, cat_id: str):
         return err(str(e), 403)
 
     tbl(CATEGORIES_TABLE).delete_item(Key={'workspaceId': ws_id, 'categoryId': cat_id})
+
+    # このカテゴリを参照しているタスクの categoryId を削除
+    tasks_table = tbl(TASKS_TABLE)
+    kwargs: dict = dict(
+        KeyConditionExpression=Key('workspaceId').eq(ws_id),
+        FilterExpression=Attr('categoryId').eq(cat_id),
+        ProjectionExpression='taskId',
+    )
+    while True:
+        resp = tasks_table.query(**kwargs)
+        for item in resp.get('Items', []):
+            tasks_table.update_item(
+                Key={'workspaceId': ws_id, 'taskId': item['taskId']},
+                UpdateExpression='REMOVE categoryId',
+            )
+        last = resp.get('LastEvaluatedKey')
+        if not last:
+            break
+        kwargs['ExclusiveStartKey'] = last
+
     return ok({'message': 'Category deleted'})

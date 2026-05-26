@@ -6,7 +6,7 @@ from pydantic import BaseModel, Field, field_validator, ValidationError
 
 from common import (
     ok, err, validation_err, tbl, get_user_id, require_membership, new_id, now_ts,
-    Key, TAGS_TABLE,
+    Key, Attr, TAGS_TABLE, TASK_TAGS_TABLE,
 )
 
 router = Router()
@@ -118,4 +118,23 @@ def delete_tag(ws_id: str, tag_id: str):
         return err(str(e), 403)
 
     tbl(TAGS_TABLE).delete_item(Key={'workspaceId': ws_id, 'tagId': tag_id})
+
+    # このタグを参照している TASK_TAGS エントリを削除
+    task_tags = tbl(TASK_TAGS_TABLE)
+    kwargs: dict = dict(
+        FilterExpression=Attr('tagId').eq(tag_id),
+        ProjectionExpression='taskId',
+    )
+    while True:
+        resp = task_tags.scan(**kwargs)
+        items = resp.get('Items', [])
+        if items:
+            with task_tags.batch_writer() as bw:
+                for item in items:
+                    bw.delete_item(Key={'taskId': item['taskId'], 'tagId': tag_id})
+        last = resp.get('LastEvaluatedKey')
+        if not last:
+            break
+        kwargs['ExclusiveStartKey'] = last
+
     return ok({'message': 'Tag deleted'})
