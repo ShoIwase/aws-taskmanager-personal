@@ -70,6 +70,10 @@ function openEdit() {
 
 async function saveEdit() {
   if (!editForm.value.title.trim()) { editError.value = 'タイトルは必須です'; return }
+  if (editForm.value.status === 'done' && hasIncompleteSubtasks()) {
+    editError.value = '未完了のサブタスクがあります。すべて完了またはキャンセルにしてください。'
+    return
+  }
   saving.value    = true
   editError.value = ''
   try {
@@ -102,8 +106,25 @@ async function deleteTask() {
 }
 
 // ── Inline status change ──────────────────────────────────────────────────────
+const statusError = ref('')
+let statusErrorTimer = 0
+
+function showStatusError(msg: string) {
+  statusError.value = msg
+  clearTimeout(statusErrorTimer)
+  statusErrorTimer = window.setTimeout(() => { statusError.value = '' }, 4000)
+}
+
+function hasIncompleteSubtasks() {
+  return (task.value?.subtasks ?? []).some(s => s.status !== 'done' && s.status !== 'cancelled')
+}
+
 async function updateStatus(status: TaskStatus) {
   if (!task.value || task.value.status === status) return
+  if (status === 'done' && hasIncompleteSubtasks()) {
+    showStatusError('未完了のサブタスクがあります。すべて完了またはキャンセルにしてください。')
+    return
+  }
   try {
     task.value = await taskStore.update(wsId, taskId, { status })
   } catch { /* silent */ }
@@ -456,6 +477,7 @@ function memberName(userId: string): string {
                 >{{ label }}</button>
               </div>
             </div>
+            <p v-if="statusError" class="status-error">{{ statusError }}</p>
 
             <div class="sidebar-divider"></div>
 
@@ -846,6 +868,7 @@ function memberName(userId: string): string {
   color: var(--color-heading);
 }
 .status-pill.active { border-color: transparent; }
+.status-error { font-size: 0.75rem; color: var(--danger, #dc2626); margin: 0.25rem 0 0; }
 
 /* Priority */
 .priority-badge {

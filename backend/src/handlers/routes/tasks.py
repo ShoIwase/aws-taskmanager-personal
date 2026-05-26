@@ -451,6 +451,15 @@ def update_task(ws_id: str, task_id: str):
         if parent.get('parentId'):
             return err('Cannot create a subtask of a subtask')
 
+    if body.status == 'done':
+        subtasks = tbl(TASKS_TABLE).query(
+            IndexName='ParentIdIndex',
+            KeyConditionExpression=Key('parentId').eq(task_id),
+        ).get('Items', [])
+        incomplete = [s for s in subtasks if s.get('status') not in ('done', 'cancelled')]
+        if incomplete:
+            return err('未完了のサブタスクがあります。すべて完了またはキャンセルにしてください。', 400)
+
     now  = now_ts()
     expr = 'SET updatedAt = :ts'
     vals: dict = {':ts': now}
