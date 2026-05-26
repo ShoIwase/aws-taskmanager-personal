@@ -244,6 +244,13 @@ function toggleAssignee(userId: string) {
 async function onSubmit() {
   if (submitting.value) return
   if (!form.value.title.trim()) { formError.value = 'タイトルは必須です'; return }
+  if (form.value.status === 'done' && editingTask.value) {
+    const incomplete = getSubtasks(editingTask.value.taskId).filter(s => s.status !== 'done' && s.status !== 'cancelled')
+    if (incomplete.length > 0) {
+      formError.value = `未完了のサブタスクが${incomplete.length}件あります。すべて完了またはキャンセルにしてください。`
+      return
+    }
+  }
   submitting.value = true
   formError.value  = ''
   const dueDate    = form.value.dueDate    ? Math.floor(new Date(form.value.dueDate).getTime() / 1000)    : undefined
@@ -271,6 +278,13 @@ async function onSubmit() {
 }
 
 async function onStatusChange(task: Task, status: TaskStatus) {
+  if (status === 'done') {
+    const incomplete = getSubtasks(task.taskId).filter(s => s.status !== 'done' && s.status !== 'cancelled')
+    if (incomplete.length > 0) {
+      alert(`「${task.title}」に未完了のサブタスクが${incomplete.length}件あります。\nすべて完了またはキャンセルにしてください。`)
+      return
+    }
+  }
   await taskStore.update(wsId, task.taskId, { status })
 }
 
