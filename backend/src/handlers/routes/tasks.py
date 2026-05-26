@@ -171,7 +171,19 @@ def _set_tags(ws_id: str, task_id: str, tag_ids: list[str]):
 
 
 def _delete_related(task_id: str) -> None:
-    """Delete task_assignees, task_tags, and comments associated with a task."""
+    """Delete subtasks, task_assignees, task_tags, and comments associated with a task."""
+    # Cascade-delete subtasks first
+    subtasks = tbl(TASKS_TABLE).query(
+        IndexName='ParentIdIdx',
+        KeyConditionExpression=Key('parentId').eq(task_id),
+    ).get('Items', [])
+    for sub in subtasks:
+        _delete_related(sub['taskId'])
+    if subtasks:
+        with tbl(TASKS_TABLE).batch_writer() as bw:
+            for sub in subtasks:
+                bw.delete_item(Key={'workspaceId': sub['workspaceId'], 'taskId': sub['taskId']})
+
     for table_name, pk_name in [
         (TASK_ASSIGNEES_TABLE, 'userId'),
         (TASK_TAGS_TABLE,      'tagId'),
@@ -450,10 +462,16 @@ def update_task(ws_id: str, task_id: str):
             return err('Parent task not found in this workspace')
         if parent.get('parentId'):
             return err('Cannot create a subtask of a subtask')
+        own_subtasks = tbl(TASKS_TABLE).query(
+            IndexName='ParentIdIdx',
+            KeyConditionExpression=Key('parentId').eq(task_id),
+        ).get('Items', [])
+        if own_subtasks:
+            return err('サブタスクを持つタスクはサブタスクにできません')
 
     if body.status == 'done':
         subtasks = tbl(TASKS_TABLE).query(
-            IndexName='ParentIdIndex',
+            IndexName='ParentIdIdx',
             KeyConditionExpression=Key('parentId').eq(task_id),
         ).get('Items', [])
         incomplete = [s for s in subtasks if s.get('status') not in ('done', 'cancelled')]
