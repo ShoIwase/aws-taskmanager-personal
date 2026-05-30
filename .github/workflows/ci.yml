@@ -1,0 +1,87 @@
+name: CI
+
+on:
+  push:
+    branches: [main, develop]
+  pull_request:
+    branches: [main]
+
+jobs:
+
+  # ── Backend (Python) ────────────────────────────────────────────────────────
+  backend:
+    name: Backend Tests
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: aws-taskmanager-implementation/backend
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+          cache: pip
+
+      - name: Install dependencies
+        run: pip install -r requirements.txt moto[dynamodb,cognitoidp] pytest pytest-cov
+
+      - name: Run tests
+        run: pytest tests/ -v --cov=src --cov-report=term-missing
+
+  # ── Frontend (Vue / TypeScript) ──────────────────────────���──────────────────
+  frontend:
+    name: Frontend Tests & Build
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: aws-taskmanager-implementation/frontend
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: aws-taskmanager-implementation/frontend/package-lock.json
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Type check
+        run: npm run type-check
+
+      - name: Lint
+        run: npm run lint
+
+      - name: Unit tests
+        run: npm run test:unit -- --reporter=verbose
+
+      - name: Build
+        env:
+          # Provide dummy values so Vite build doesn't fail on missing env vars
+          VITE_API_ENDPOINT: https://placeholder.execute-api.ap-northeast-1.amazonaws.com/prod
+          VITE_WS_ENDPOINT:  wss://placeholder.execute-api.ap-northeast-1.amazonaws.com/prod
+        run: npm run build
+
+  # ── Infrastructure linting ───────────────���─────────────────────────��────────
+  infra-lint:
+    name: CloudFormation Lint
+    runs-on: ubuntu-latest
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Install cfn-lint
+        run: pip install cfn-lint
+
+      - name: Lint CloudFormation templates
+        run: |
+          cfn-lint aws-taskmanager-implementation/infrastructure/*.yaml \
+                   aws-taskmanager-implementation/backend/sam-template.yaml
