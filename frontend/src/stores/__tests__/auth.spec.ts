@@ -54,7 +54,7 @@ describe('useAuthStore', () => {
     vi.mocked(client.auth.login).mockRejectedValueOnce(new Error('Invalid email or password'))
 
     const store = useAuthStore()
-    await expect(store.login('bad@bad.com', 'wrong')).rejects.toThrow()
+    await expect(store.login('bad@bad.com', 'wrong')).rejects.toThrow('Invalid email or password')
     expect(store.error).toBe('Invalid email or password')
     expect(store.isLoggedIn).toBe(false)
   })
