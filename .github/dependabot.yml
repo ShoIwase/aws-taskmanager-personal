@@ -1,0 +1,36 @@
+version: 2
+updates:
+  # Frontend (Vue 3)
+  - package-ecosystem: npm
+    directory: /frontend
+    schedule:
+      interval: weekly
+      day: monday
+    groups:
+      vue:
+        patterns: ["vue", "@vue/*", "pinia", "vue-router"]
+      vite:
+        patterns: ["vite", "@vitejs/*", "vitest"]
+      aws-sdk:
+        patterns: ["@aws-sdk/*"]
+
+  # Backend Python
+  - package-ecosystem: pip
+    directory: /backend
+    schedule:
+      interval: weekly
+      day: monday
+
+  # ECS task
+  - package-ecosystem: pip
+    directory: /ecs-task
+    schedule:
+      interval: weekly
+      day: monday
+
+  # GitHub Actions
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+      day: monday
