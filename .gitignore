@@ -4,6 +4,8 @@ __pycache__/
 *.pyo
 *.pyd
 .Python
+.coverage
+htmlcov/
 
 # Node
 node_modules/
