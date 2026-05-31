@@ -1,4 +1,4 @@
 -r requirements.txt
 pytest==8.3.5
-moto[dynamodb,cognitoidentityprovider,s3]==5.1.0
+moto[dynamodb,cognitoidentityprovider,s3]==5.2.1
 joserfc==0.12.0
