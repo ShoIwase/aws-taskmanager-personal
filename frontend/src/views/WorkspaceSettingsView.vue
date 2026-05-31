@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { ref, onMounted } from 'vue'
-import { useRoute, useRouter } from 'vue-router'
+import { useRoute } from 'vue-router'
 import { useWorkspaceStore } from '@/stores/workspace'
 import { discordSettings as discordApi } from '@/api/client'
 import type { DiscordSettings, Category, Tag } from '@/api/types'
@@ -15,9 +15,8 @@ const DISCORD_EVENTS = [
   { key: 'workspace_invited',  label: 'ワークスペースに招待された' },
 ] as const
 
-const route  = useRoute()
-const router = useRouter()
-const wsId   = route.params.wsId as string
+const route = useRoute()
+const wsId  = route.params.wsId as string
 const store  = useWorkspaceStore()
 
 // ── Workspace name/desc ────────────────────────────────────────────────────────
