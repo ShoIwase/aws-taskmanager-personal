@@ -1,0 +1,7 @@
+# デフォルト
+*                              @ShoIwase
+
+# インフラ変更は特に慎重に（本番環境に直接影響）
+/infrastructure/               @ShoIwase
+/backend/sam-template.yaml     @ShoIwase
+/.github/workflows/deploy.yml  @ShoIwase
