@@ -1,6 +1,6 @@
 import { ref, computed } from 'vue'
 import { defineStore } from 'pinia'
-import { auth as authApi, setTokens, clearTokens, hasRefreshToken, getAccessToken } from '@/api/client'
+import { auth as authApi, setTokens, clearTokens, hasRefreshToken } from '@/api/client'
 import type { ChangePasswordRequest } from '@/api/types'
 import type { UserProfile } from '@/api/types'
 

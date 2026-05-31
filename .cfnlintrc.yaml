@@ -1,0 +1,3 @@
+ignore_checks:
+  - W3660  # API Gateway Body/GatewayResponse relation — SAM false positive
+  - W3010  # Hardcoded AZ (ap-northeast-1a) — intentional single-AZ setup
