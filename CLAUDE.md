@@ -10,11 +10,11 @@ AWS-native serverless task management app replacing a previous Next.js + Supabas
 - **Backend**: Python 3.12 Lambda (REST + WebSocket) → API Gateway
 - **Infra**: DynamoDB, Cognito, ElastiCache Redis, EventBridge, ECS Fargate
 
-Active code lives in `aws-taskmanager-implementation/`. Design docs (Japanese) are in `aws-taskmanager-design/`.
+Design docs (Japanese) are in `design/`.
 
 ## Commands
 
-### Frontend (`aws-taskmanager-implementation/frontend/`)
+### Frontend (`frontend/`)
 
 ```bash
 npm run dev          # Vite dev server
@@ -25,7 +25,7 @@ npm run lint         # oxlint + ESLint
 npm run format       # Prettier
 ```
 
-### Backend (`aws-taskmanager-implementation/backend/`)
+### Backend (`backend/`)
 
 ```bash
 pytest               # Run all tests (conftest.py sets up paths/mocks)

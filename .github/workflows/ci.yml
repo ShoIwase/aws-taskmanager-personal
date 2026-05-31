@@ -14,7 +14,7 @@ jobs:
     runs-on: ubuntu-latest
     defaults:
       run:
-        working-directory: aws-taskmanager-implementation/backend
+        working-directory: backend
 
     steps:
       - uses: actions/checkout@v4
@@ -36,7 +36,7 @@ jobs:
     runs-on: ubuntu-latest
     defaults:
       run:
-        working-directory: aws-taskmanager-implementation/frontend
+        working-directory: frontend
 
     steps:
       - uses: actions/checkout@v4
@@ -45,7 +45,7 @@ jobs:
         with:
           node-version: '22'
           cache: npm
-          cache-dependency-path: aws-taskmanager-implementation/frontend/package-lock.json
+          cache-dependency-path: frontend/package-lock.json
 
       - name: Install dependencies
         run: npm ci
@@ -83,5 +83,5 @@ jobs:
 
       - name: Lint CloudFormation templates
         run: |
-          cfn-lint aws-taskmanager-implementation/infrastructure/*.yaml \
-                   aws-taskmanager-implementation/backend/sam-template.yaml
+          cfn-lint infrastructure/*.yaml \
+                   backend/sam-template.yaml
