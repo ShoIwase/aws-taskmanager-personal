@@ -50,10 +50,10 @@ describe('NotificationsView', () => {
     vi.mocked(client.notifications.list).mockResolvedValueOnce({ notifications: [] })
     const store = useNotificationStore()
 
-    let loading = false
+    let _loading = false
     const originalFetch = store.fetchAll.bind(store)
     vi.spyOn(store, 'fetchAll').mockImplementationOnce(async (...args) => {
-      loading = store.loading
+      _loading = store.loading
       return originalFetch(...args)
     })
 
