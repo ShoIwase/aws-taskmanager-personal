@@ -1,11 +1,6 @@
 AWSTemplateFormatVersion: '2010-09-09'
 Description: 'TaskManager - REST API Lambda Execution Role'
 
-Parameters:
-  EnvironmentName:
-    Type: String
-    Default: prod
-
 Resources:
   RestApiExecutionRole:
     Type: AWS::IAM::Role
