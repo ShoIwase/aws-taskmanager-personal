@@ -4,21 +4,12 @@ AWS サーバーレス構成で作ったパーソナルタスク管理アプリ�
 
 ## アーキテクチャ
 
-```
-ブラウザ
-  │
-  ├─ HTTPS ──► CloudFront ──► S3  (Vue 3 SPA)
-  │
-  ├─ REST ───► API Gateway ──► Lambda (Python)  ──► DynamoDB
-  │                                              ──► Cognito
-  │
-  └─ WSS ────► API Gateway ──► Lambda (Python)  ──► DynamoDB (Connections)
-                                                 ──► ElastiCache Redis
+![アーキテクチャ図](docs/architecture/architecture.png)
 
-EventBridge Scheduler (5分ごと)
-  └─► Lambda (リマインダーワーカー) ──► DynamoDB
-                                    ──► Discord Webhook
-```
+- タスクの変更は REST の Lambda が API Gateway の管理 API（`@connections`）でワークスペースのメンバーへ push する。接続 ID は DynamoDB の Connections テーブルで持つ
+- リマインダーは EventBridge Scheduler が 5 分ごとに Lambda を起動し、期限が近いタスクを Discord Webhook に送る
+- 図は AWS 公式アイコンを同梱した [diagrams](https://diagrams.mingrammer.com/) で生成している。構成を変えたら
+  [`docs/architecture/architecture.py`](docs/architecture/architecture.py) を直して再生成する（手順はスクリプト冒頭）
 
 ## 技術スタック
 
@@ -28,7 +19,7 @@ EventBridge Scheduler (5分ごと)
 | バックエンド | Python 3.12, AWS Lambda, SAM, AWS Lambda Powertools, Pydantic v2 |
 | DB | DynamoDB (オンデマンド) |
 | 認証 | Amazon Cognito（JWT検証は API Gateway が担当） |
-| リアルタイム | API Gateway WebSocket + ElastiCache Redis |
+| リアルタイム | API Gateway WebSocket（接続 ID は DynamoDB） |
 | ホスティング | S3 + CloudFront (OAC) |
 | リマインダー | Lambda + EventBridge Scheduler (5分間隔) |
 | 通知 | アプリ内通知 + Discord Webhook |
@@ -70,7 +61,7 @@ EventBridge Scheduler (5分ごと)
 │   └── ...
 └── infrastructure/
     ├── iam.yaml                   # GitHub Actions OIDC ロール
-    ├── base-infrastructure.yaml   # DynamoDB, Cognito, S3, CloudFront, VPC, ElastiCache
+    ├── base-infrastructure.yaml   # DynamoDB, Cognito, S3, CloudFront, VPC
     ├── rest-api-role.yaml         # Lambda 実行ロール (REST)
     ├── websocket-role.yaml        # Lambda 実行ロール (WebSocket)
     └── ecs-reminder.yaml          # 旧 ECS スタック (廃止済み)
